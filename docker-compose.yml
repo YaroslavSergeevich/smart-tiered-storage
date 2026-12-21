@@ -1,0 +1,144 @@
+name: smart-tiered-storage
+
+services:
+  postgres:
+    container_name: smart-tiered-storage-postgres
+    image: postgres:19
+    command: ["postgres", "-c", "log_error_verbosity=terse", "-c", "log_parameter_max_length_on_error=0"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Укажите POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Укажите POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Укажите POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    networks:
+      - storage
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+
+  minio-ssd:
+    container_name: smart-tiered-storage-minio-ssd
+    image: smart-tiered-storage-minio:RELEASE.2025-10-15T17-29-55Z
+    build:
+      context: ./minio
+    pull_policy: build
+    command: ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${SSD_ACCESS_KEY:?Укажите SSD_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${SSD_SECRET_KEY:?Укажите SSD_SECRET_KEY}
+    volumes:
+      - ssd-data:/data
+    networks:
+      - storage
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:9000/minio/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+
+  minio-hdd:
+    container_name: smart-tiered-storage-minio-hdd
+    image: smart-tiered-storage-minio:RELEASE.2025-10-15T17-29-55Z
+    pull_policy: never
+    command: ["server", "/data", "--address", ":9010", "--console-address", ":9011"]
+    environment:
+      MINIO_ROOT_USER: ${HDD_ACCESS_KEY:?Укажите HDD_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${HDD_SECRET_KEY:?Укажите HDD_SECRET_KEY}
+    volumes:
+      - hdd-data:/data
+    networks:
+      - storage
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:9010/minio/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+
+  backend:
+    container_name: smart-tiered-storage-backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-ssd:
+        condition: service_healthy
+      minio-hdd:
+        condition: service_healthy
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Укажите POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Укажите POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Укажите POSTGRES_PASSWORD}
+      DB_HOST: ${DB_HOST:?Укажите DB_HOST}
+      DB_PORT: ${DB_PORT:?Укажите DB_PORT}
+      SSD_ENDPOINT: ${SSD_ENDPOINT:?Укажите SSD_ENDPOINT}
+      SSD_ACCESS_KEY: ${SSD_ACCESS_KEY:?Укажите SSD_ACCESS_KEY}
+      SSD_SECRET_KEY: ${SSD_SECRET_KEY:?Укажите SSD_SECRET_KEY}
+      SSD_BUCKET: ${SSD_BUCKET:?Укажите SSD_BUCKET}
+      SSD_CAPACITY_BYTES: ${SSD_CAPACITY_BYTES:?Укажите SSD_CAPACITY_BYTES}
+      HDD_ENDPOINT: ${HDD_ENDPOINT:?Укажите HDD_ENDPOINT}
+      HDD_ACCESS_KEY: ${HDD_ACCESS_KEY:?Укажите HDD_ACCESS_KEY}
+      HDD_SECRET_KEY: ${HDD_SECRET_KEY:?Укажите HDD_SECRET_KEY}
+      HDD_BUCKET: ${HDD_BUCKET:?Укажите HDD_BUCKET}
+      HDD_CAPACITY_BYTES: ${HDD_CAPACITY_BYTES:?Укажите HDD_CAPACITY_BYTES}
+      JWT_SECRET: ${JWT_SECRET:?Укажите JWT_SECRET}
+      ADMIN_LOGIN: ${ADMIN_LOGIN:?Укажите ADMIN_LOGIN}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Укажите ADMIN_PASSWORD}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME:?Укажите ADMIN_DISPLAY_NAME}
+      DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:?Укажите DB_CONNECT_TIMEOUT}
+      MINIO_CONNECT_TIMEOUT: ${MINIO_CONNECT_TIMEOUT:?Укажите MINIO_CONNECT_TIMEOUT}
+      HTTP_READ_HEADER_TIMEOUT: ${HTTP_READ_HEADER_TIMEOUT:?Укажите HTTP_READ_HEADER_TIMEOUT}
+      HTTP_READ_TIMEOUT: ${HTTP_READ_TIMEOUT:?Укажите HTTP_READ_TIMEOUT}
+      HTTP_WRITE_TIMEOUT: ${HTTP_WRITE_TIMEOUT:?Укажите HTTP_WRITE_TIMEOUT}
+    networks:
+      - storage
+    healthcheck:
+      test: ["CMD", "server", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+
+  frontend:
+    container_name: smart-tiered-storage-frontend
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    network_mode: none
+    volumes:
+      - frontend-static:/publish
+
+  nginx:
+    container_name: smart-tiered-storage-nginx
+    image: nginx:1.28-alpine
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:80:80"
+    volumes:
+      - frontend-static:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - storage
+      - web
+
+networks:
+  storage:
+    internal: true
+  web:
+
+volumes:
+  postgres-data:
+  ssd-data:
+  hdd-data:
+  frontend-static:

@@ -1,0 +1,15 @@
+.git
+.agents
+.codex
+.aws
+**/.env
+**/.env.*
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/*.log
+**/*.exe
+**/*.test
+
+skills-lock.json

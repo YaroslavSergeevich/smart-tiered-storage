@@ -1,0 +1,854 @@
+openapi: 3.0.3
+info:
+  title: Учебное файловое хранилище
+  version: 0.1.0
+servers:
+  - url: /api/v1
+security:
+  - session: []
+paths:
+  /ready:
+    get:
+      summary: Внутренняя проверка готовности backend
+      description: HTTP-сервер запускается после завершения инициализации PostgreSQL и MinIO.
+      security: []
+      responses:
+        '200':
+          description: Инициализация завершена
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [ready]
+                    properties:
+                      ready:
+                        type: boolean
+                        enum: [true]
+              example:
+                data:
+                  ready: true
+  /auth/register:
+    post:
+      summary: Зарегистрировать пользователя
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Registration'
+      responses:
+        '201':
+          description: Профиль пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '409':
+          $ref: '#/components/responses/LoginTaken'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/login:
+    post:
+      summary: Войти в систему
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '200':
+          description: Профиль пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+          headers:
+            Set-Cookie:
+              description: Сессионная cookie с флагами HttpOnly, SameSite=Lax, Path=/, сроком 86400 секунд и Secure при HTTPS.
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/logout:
+    post:
+      summary: Выйти из системы
+      responses:
+        '204':
+          description: Выход выполнен
+          headers:
+            Set-Cookie:
+              description: Удаляет сессионную cookie с тем же путём и Max-Age=0.
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/SessionError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /profile:
+    get:
+      summary: Прочитать свой профиль
+      responses:
+        '200':
+          description: Профиль пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+        '401':
+          $ref: '#/components/responses/SessionError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      summary: Изменить отображаемое имя
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileUpdate'
+      responses:
+        '200':
+          description: Профиль пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileResponse'
+        '400':
+          $ref: '#/components/responses/InvalidInput'
+        '401':
+          $ref: '#/components/responses/SessionError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /folders:
+    get:
+      summary: Активные дочерние папки для дерева выбора
+      description: Папки текущего пользователя отсортированы по имени с русской ICU-сортировкой и ID.
+      parameters:
+        - name: parent_id
+          in: query
+          description: UUID родительской папки. Для корня параметр отсутствует.
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/FolderPage'
+      responses:
+        '200':
+          description: Страница дочерних папок
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/FolderPageFields'
+                      - type: object
+                        required: [items]
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/Folder' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '404': { $ref: '#/components/responses/FolderMissing' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      summary: Создать папку
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parent_id, name]
+              additionalProperties: false
+              properties:
+                parent_id: { $ref: '#/components/schemas/FolderParent' }
+                name: { $ref: '#/components/schemas/FolderName' }
+            example: { parent_id: null, name: Учёба }
+      responses:
+        '201': { $ref: '#/components/responses/FolderResponse' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '404': { $ref: '#/components/responses/FolderMissing' }
+        '409': { $ref: '#/components/responses/FolderNameConflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /folders/contents:
+    get:
+      summary: Единый список папок и файлов
+      description: Активные папки текущего пользователя идут перед файлами. Фильтры применяются совместно только к файлам до общей пагинации. ID завершает сортировку.
+      parameters:
+        - name: folder_id
+          in: query
+          description: UUID открытой папки. Для корня параметр отсутствует.
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/FolderPage'
+        - name: sort
+          in: query
+          description: Имя по русскому алфавиту или дата создания от новых.
+          schema: { type: string, enum: [name, date], default: name }
+        - name: file_type
+          in: query
+          description: Точное значение типа файла.
+          schema: { type: string, minLength: 1, example: application/pdf }
+        - name: storage
+          in: query
+          schema: { type: string, enum: [SSD, HDD] }
+        - name: priority
+          in: query
+          schema: { type: string, enum: [low, medium, high] }
+      responses:
+        '200':
+          description: Страница и путь от первой папки в корне до открытой папки. Для корня breadcrumbs пуст.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/FolderPageFields'
+                      - type: object
+                        required: [items, breadcrumbs]
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              oneOf:
+                                - $ref: '#/components/schemas/FolderItem'
+                                - $ref: '#/components/schemas/FolderFileItem'
+                          breadcrumbs:
+                            type: array
+                            items: { $ref: '#/components/schemas/FolderBreadcrumb' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '404': { $ref: '#/components/responses/FolderMissing' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /folders/{id}:
+    parameters:
+      - $ref: '#/components/parameters/FolderID'
+    patch:
+      summary: Переименовать папку
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name: { $ref: '#/components/schemas/FolderName' }
+            example: { name: Отчёты }
+      responses:
+        '200': { $ref: '#/components/responses/FolderResponse' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '404': { $ref: '#/components/responses/FolderMissing' }
+        '409': { $ref: '#/components/responses/FolderNameConflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /folders/{id}/move:
+    parameters:
+      - $ref: '#/components/parameters/FolderID'
+    post:
+      summary: Переместить папку с её поддеревом
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parent_id]
+              additionalProperties: false
+              properties:
+                parent_id: { $ref: '#/components/schemas/FolderParent' }
+            example: { parent_id: null }
+      responses:
+        '200': { $ref: '#/components/responses/FolderResponse' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '404': { $ref: '#/components/responses/FolderMissing' }
+        '409':
+          description: Конфликт имени или попытка переместить папку в себя или потомка
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              examples:
+                nameConflict:
+                  value: { error: { code: NAME_CONFLICT, message: Папка с таким именем уже существует } }
+                invalidMove:
+                  value: { error: { code: INVALID_MOVE, message: Нельзя переместить папку в себя или своего потомка } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /files/search:
+    get:
+      summary: Поиск по имени активных файлов владельца
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Один токен после обрезки пробелов. Буквальная подстрока без учёта регистра.
+          schema: { type: string, minLength: 1, example: чёт.pdf }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [name, date], default: name }
+        - $ref: '#/components/parameters/FolderPage'
+      responses:
+        '200':
+          description: Страница результатов поиска
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/FolderPageFields'
+                      - type: object
+                        required: [items]
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              allOf:
+                                - $ref: '#/components/schemas/FolderFileItem'
+                                - type: object
+                                  required: [path]
+                                  properties:
+                                    path: { type: string, description: Путь до папки файла. Для корня возвращается /., example: /Учёба/Отчёты }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /files/{id}:
+    parameters:
+      - $ref: '#/components/parameters/FileID'
+    get:
+      summary: Получить свойства активного файла
+      responses:
+        '200': { $ref: '#/components/responses/FileResponse' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '404': { $ref: '#/components/responses/FileMissing' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      summary: Изменить имя или приоритет ссылки на файл
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: { $ref: '#/components/schemas/UploadName' }
+                priority: { type: string, enum: [low, medium, high] }
+            example: { name: Итоговый отчёт.pdf, priority: high }
+      responses:
+        '200': { $ref: '#/components/responses/FileResponse' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '404': { $ref: '#/components/responses/FileMissing' }
+        '409': { $ref: '#/components/responses/FileNameConflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /files/{id}/move:
+    parameters:
+      - $ref: '#/components/parameters/FileID'
+    post:
+      summary: Переместить ссылку на файл в папку или корень
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [folder_id]
+              properties:
+                folder_id: { $ref: '#/components/schemas/UploadFolder' }
+            example: { folder_id: null }
+      responses:
+        '200': { $ref: '#/components/responses/FileResponse' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '404':
+          description: Файл или папка отсутствуют либо недоступны
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              examples:
+                file:
+                  value: { error: { code: FILE_NOT_FOUND, message: Файл не найден } }
+                folder:
+                  value: { error: { code: FOLDER_NOT_FOUND, message: Папка не найдена } }
+        '409': { $ref: '#/components/responses/FileNameConflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /files/{id}/download:
+    parameters:
+      - $ref: '#/components/parameters/FileID'
+    get:
+      summary: Скачать активный файл владельца
+      description: При ошибке после начала передачи HTTP-поток прерывается.
+      responses:
+        '200':
+          description: Поток байтов файла
+          headers:
+            Content-Length:
+              schema: { type: integer, format: int64, minimum: 0, example: 2048 }
+            Content-Disposition:
+              schema: { type: string, example: 'attachment; filename="report.pdf"' }
+            X-Content-Type-Options:
+              schema: { type: string, enum: [nosniff] }
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '404': { $ref: '#/components/responses/FileMissing' }
+        '503': { $ref: '#/components/responses/UploadStorageUnavailable' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /files/check:
+    post:
+      summary: Проверить совпадение и создать ссылку на собственный дубликат
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, size_bytes, folder_id, hash]
+              additionalProperties: false
+              properties:
+                name: { $ref: '#/components/schemas/UploadName' }
+                size_bytes: { $ref: '#/components/schemas/UploadSize' }
+                folder_id: { $ref: '#/components/schemas/UploadFolder' }
+                hash: { $ref: '#/components/schemas/UploadHash' }
+            example: { name: Пустой файл, size_bytes: '0', folder_id: null, hash: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 }
+      responses:
+        '200':
+          description: Совпадений нет. Параметры для загрузки возвращены без резервирования места.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [duplicate, storages, priorities]
+                    properties:
+                      duplicate: { type: boolean, enum: [false] }
+                      storages:
+                        type: array
+                        items:
+                          type: object
+                          required: [type, is_enabled, available, free_bytes]
+                          properties:
+                            type: { type: string, enum: [SSD, HDD] }
+                            is_enabled: { type: boolean }
+                            available: { type: boolean }
+                            free_bytes: { type: string, pattern: '^-?[0-9]+$', example: '1048576' }
+                      priorities:
+                        type: array
+                        items: { type: string, enum: [low, medium, high] }
+        '201': { $ref: '#/components/responses/UploadedFile' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '404': { $ref: '#/components/responses/FolderMissing' }
+        '409':
+          description: Имя активного файла в папке уже занято
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: { code: NAME_CONFLICT, message: Файл с таким именем уже существует } }
+        '413': { $ref: '#/components/responses/UploadTooLarge' }
+        '503': { $ref: '#/components/responses/UploadStorageUnavailable' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /files/upload:
+    post:
+      summary: Принять один файл после отсутствия совпадения
+      description: Сначала передаётся часть metadata с JSON до 16 КиБ, затем ровно одна двоичная часть file.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [metadata, file]
+              additionalProperties: false
+              properties:
+                metadata:
+                  type: object
+                  required: [name, size_bytes, folder_id, hash]
+                  additionalProperties: false
+                  properties:
+                    name: { $ref: '#/components/schemas/UploadName' }
+                    size_bytes: { $ref: '#/components/schemas/UploadSize' }
+                    folder_id: { $ref: '#/components/schemas/UploadFolder' }
+                    hash: { $ref: '#/components/schemas/UploadHash' }
+                    storage: { type: string, enum: [SSD, HDD], default: HDD }
+                    priority: { type: string, enum: [low, medium, high], default: low }
+                  example: { name: Пустой файл, size_bytes: '0', folder_id: null, hash: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 }
+                file: { type: string, format: binary }
+            encoding:
+              metadata: { contentType: application/json }
+              file: { contentType: application/octet-stream }
+      responses:
+        '201': { $ref: '#/components/responses/UploadedFile' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '404': { $ref: '#/components/responses/FolderMissing' }
+        '409':
+          description: Имя занято, выбранное хранилище отключено или свободного места недостаточно
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              examples:
+                nameConflict:
+                  value: { error: { code: NAME_CONFLICT, message: Файл с таким именем уже существует } }
+                disabled:
+                  value: { error: { code: STORAGE_DISABLED, message: Хранилище отключено } }
+                noSpace:
+                  value: { error: { code: NO_SPACE, message: Недостаточно свободного места } }
+        '413': { $ref: '#/components/responses/UploadTooLarge' }
+        '422':
+          description: SHA-256 полученного файла отличается от заявленного
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: { code: HASH_MISMATCH, message: Хеш потока не совпадает } }
+        '503': { $ref: '#/components/responses/UploadStorageUnavailable' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /openapi.yaml:
+    get:
+      summary: Получить спецификацию OpenAPI
+      security: []
+      responses:
+        '200':
+          description: Спецификация API
+          content:
+            application/yaml:
+              schema:
+                type: string
+components:
+  parameters:
+    FileID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    FolderID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    FolderPage:
+      name: page
+      in: query
+      description: Номер страницы. Размер страницы 20, после последней страницы items пуст и total сохраняется.
+      schema: { type: integer, format: int64, minimum: 1, maximum: 461168601842738791, default: 1 }
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: session
+  schemas:
+    UploadName:
+      type: string
+      description: Имя файла от 1 до 255 символов после обрезки пробелов, без управляющих символов и разделителей пути. Имена «.» и «..» запрещены.
+      example: Отчёт.pdf
+    UploadSize:
+      type: string
+      pattern: '^[0-9]+$'
+      description: Размер в байтах от нуля до действующего максимума.
+      example: '0'
+    UploadFolder:
+      type: string
+      format: uuid
+      nullable: true
+      description: UUID активной папки владельца или null для корня.
+    UploadHash:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+      description: SHA-256 файла в нижнем регистре.
+    FolderParent:
+      type: string
+      format: uuid
+      nullable: true
+      description: UUID родителя или null для корня.
+    FolderName:
+      type: string
+      description: От 1 до 255 символов после обрезки пробелов. Запрещены управляющие символы, разделители пути, «.» и «..».
+      example: Учёба
+    FolderBreadcrumb:
+      type: object
+      required: [folder_id, name]
+      properties:
+        folder_id: { type: string, format: uuid }
+        name: { $ref: '#/components/schemas/FolderName' }
+    Folder:
+      allOf:
+        - $ref: '#/components/schemas/FolderBreadcrumb'
+        - type: object
+          required: [parent_id, created_at]
+          properties:
+            parent_id: { $ref: '#/components/schemas/FolderParent' }
+            created_at: { type: string, format: date-time }
+    FolderItem:
+      allOf:
+        - $ref: '#/components/schemas/FolderBreadcrumb'
+        - type: object
+          required: [kind]
+          properties:
+            kind: { type: string, enum: [folder] }
+    FolderFileItem:
+      type: object
+      required: [kind, file_id, name, size_bytes, file_type, created_at, priority, storage]
+      properties:
+        kind: { type: string, enum: [file] }
+        file_id: { type: string, format: uuid }
+        name: { type: string, example: Отчёт.pdf }
+        size_bytes: { type: string, pattern: '^[0-9]+$', example: '2048' }
+        file_type: { type: string, nullable: true, example: application/pdf }
+        created_at: { type: string, format: date-time }
+        priority: { type: string, enum: [low, medium, high] }
+        storage: { type: string, enum: [SSD, HDD] }
+    FolderPageFields:
+      type: object
+      required: [page, page_size, total]
+      properties:
+        page: { type: integer, format: int64, minimum: 1 }
+        page_size: { type: integer, enum: [20] }
+        total: { type: integer, format: int64, minimum: 0 }
+    Credentials:
+      type: object
+      additionalProperties: false
+      required: [login, password]
+      properties:
+        login:
+          type: string
+          minLength: 1
+          example: demo
+        password:
+          type: string
+          minLength: 4
+          writeOnly: true
+          format: password
+    Registration:
+      type: object
+      additionalProperties: false
+      required: [login, password, display_name]
+      properties:
+        login:
+          type: string
+          minLength: 1
+          example: demo
+        password:
+          type: string
+          minLength: 4
+          writeOnly: true
+          format: password
+        display_name:
+          type: string
+          minLength: 1
+          example: Учебный пользователь
+    ProfileUpdate:
+      type: object
+      additionalProperties: false
+      required: [display_name]
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          example: Новое имя
+    ProfileResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [user_id, login, display_name, role, registered_at]
+          properties:
+            user_id:
+              type: string
+              format: uuid
+            login:
+              type: string
+            display_name:
+              type: string
+              nullable: true
+            role:
+              type: string
+              enum: [user, admin]
+            registered_at:
+              type: string
+              format: date-time
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+  responses:
+    UploadedFile:
+      description: Создана ссылка на новый или существующий объект
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [duplicate, file]
+                properties:
+                  duplicate: { type: boolean }
+                  file:
+                    allOf:
+                      - $ref: '#/components/schemas/FolderFileItem'
+                      - type: object
+                        required: [last_used_at]
+                        properties:
+                          last_used_at: { type: string, format: date-time, nullable: true }
+          example:
+            data:
+              duplicate: true
+              file: { kind: file, file_id: 10000000-0000-4000-8000-000000000001, name: Пустой файл, size_bytes: '0', file_type: application/octet-stream, created_at: '2026-12-21T12:00:00Z', priority: low, storage: HDD, last_used_at: null }
+    UploadTooLarge:
+      description: Заявленный размер выше действующего максимума
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example: { error: { code: FILE_TOO_LARGE, message: Превышен допустимый размер файла } }
+    UploadStorageUnavailable:
+      description: Хранилище недоступно или размер объекта не совпал с записью
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example: { error: { code: STORAGE_UNAVAILABLE, message: Хранилище недоступно } }
+    FileResponse:
+      description: Свойства файла. last_used_at равен null до успешного скачивания.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                allOf:
+                  - $ref: '#/components/schemas/FolderFileItem'
+                  - type: object
+                    required: [last_used_at]
+                    properties:
+                      last_used_at: { type: string, format: date-time, nullable: true }
+    FileMissing:
+      description: Файл отсутствует или недоступен текущему пользователю
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example: { error: { code: FILE_NOT_FOUND, message: Файл не найден } }
+    FileNameConflict:
+      description: Имя активного файла в этой папке уже занято
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example: { error: { code: NAME_CONFLICT, message: Файл с таким именем уже существует } }
+    FolderResponse:
+      description: Свойства папки
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/Folder' }
+    FolderMissing:
+      description: Папка отсутствует или недоступна текущему пользователю
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example: { error: { code: FOLDER_NOT_FOUND, message: Папка не найдена } }
+    FolderNameConflict:
+      description: Имя активной папки в этом родителе занято
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example: { error: { code: NAME_CONFLICT, message: Папка с таким именем уже существует } }
+    InvalidInput:
+      description: Некорректные параметры или некорректное либо слишком большое тело запроса
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: INVALID_INPUT
+              message: Недопустимые данные
+    InvalidCredentials:
+      description: Неверная пара логин и пароль
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: INVALID_CREDENTIALS
+              message: Неверный логин или пароль
+    SessionError:
+      description: Сессия отсутствует, недействительна или истекла
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            missing:
+              value:
+                error:
+                  code: SESSION_REQUIRED
+                  message: Требуется вход в систему
+            expired:
+              value:
+                error:
+                  code: SESSION_EXPIRED
+                  message: Срок действия сессии истёк
+    LoginTaken:
+      description: Логин уже занят
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: LOGIN_TAKEN
+              message: Логин уже занят
+    InternalError:
+      description: Внутренняя ошибка
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: INTERNAL_ERROR
+              message: Внутренняя ошибка сервера
