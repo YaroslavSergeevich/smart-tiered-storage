@@ -1,8 +1,11 @@
-import { NavLink, Navigate, Outlet } from 'react-router';
+import { useState } from 'react';
+import { NavLink, Navigate, Outlet, useOutletContext } from 'react-router';
+import { catalogDefaults, type CatalogSettings } from '../api/catalog';
 import { useSession } from '../context/Session';
 
 export function Workspace() {
   const { profile } = useSession();
+  const [catalog, setCatalog] = useState(catalogDefaults);
   if (!profile) return <Navigate to="/login" replace />;
 
   return (
@@ -24,8 +27,12 @@ export function Workspace() {
         </nav>
       </aside>
       <main className="content">
-        <Outlet />
+        <Outlet context={{ catalog, setCatalog }} />
       </main>
     </div>
   );
+}
+
+export function useCatalogSettings() {
+  return useOutletContext<{ catalog: CatalogSettings; setCatalog: (settings: CatalogSettings) => void }>();
 }

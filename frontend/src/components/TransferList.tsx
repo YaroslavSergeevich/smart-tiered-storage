@@ -1,4 +1,5 @@
 import type { Disk, Priority, Tier, UploadMetadata, UploadOptions } from '../api/transfers';
+import { diskLabels, priorityLabels } from '../api/catalog';
 
 const status = {
   waiting: 'В очереди', hash: 'Вычисляем SHA-256', check: 'Проверяем совпадение',
@@ -6,11 +7,6 @@ const status = {
   done: 'Завершено', error: 'Ошибка', canceled: 'Отменено',
   verify: 'Сверяем каталог', unverified: 'Нужна сверка', reconciled: 'Каталог проверен',
 };
-
-const diskLabels: Record<Tier, string> = {
-  SSD: 'Быстрое хранилище (SSD)', HDD: 'Медленное хранилище (HDD)',
-};
-const priorityLabels = { low: 'Низкий', medium: 'Средний', high: 'Высокий' };
 
 export type Transfer = {
   id: number; file: File; phase: keyof typeof status; percent: number; message?: string;

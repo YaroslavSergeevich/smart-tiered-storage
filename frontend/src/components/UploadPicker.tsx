@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent } from 'react';
-import { UploadDialog } from '../components/UploadDialog';
+import { UploadDialog } from './UploadDialog';
 
-export function FilesRootPage() {
+export function UploadPicker({ onCatalogChange }: { onCatalogChange: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLButtonElement>(null);
   const [batch, setBatch] = useState<File[] | null>(null);
@@ -19,8 +19,7 @@ export function FilesRootPage() {
   }
 
   return (
-    <section aria-labelledby="files-root-title">
-      <h1 id="files-root-title">Мои файлы</h1>
+    <>
       <div className={dragging ? 'transfer-drop dragging' : 'transfer-drop'}
         onDragEnter={(event) => {
           if (fileDrag(event)) {
@@ -40,14 +39,14 @@ export function FilesRootPage() {
           picker.current?.focus();
           choose(event.dataTransfer.files);
         }}>
-        <button ref={picker} className="primary" type="button" onClick={() => input.current?.click()}>Выбрать файлы</button>
+        <button ref={picker} className="primary" type="button" onClick={() => input.current?.click()}>Загрузить</button>
         <input ref={input} type="file" multiple hidden onChange={(event) => {
           if (event.currentTarget.files) choose(event.currentTarget.files);
           event.currentTarget.value = '';
         }} />
         <p>Или перетащите файлы сюда</p>
       </div>
-      {batch && <UploadDialog files={batch} close={() => setBatch(null)} />}
-    </section>
+      {batch && <UploadDialog files={batch} close={() => setBatch(null)} onCatalogChange={onCatalogChange} />}
+    </>
   );
 }

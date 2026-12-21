@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useBlocker } from 'react-router';
 import { ApiError } from '../api/client';
 import { checkFile, uploadFile, type FileEntry, type Page } from '../api/transfers';
 import { useSession } from '../context/Session';
@@ -6,7 +7,9 @@ import { hashFile } from '../utils/hash';
 import { FolderPicker, rootDestination } from './FolderPicker';
 import { TransferList, diskIssue, type Transfer } from './TransferList';
 
-export function UploadDialog({ files, close }: { files: File[]; close: () => void }) {
+export function UploadDialog({ files, close, onCatalogChange }: {
+  files: File[]; close: () => void; onCatalogChange: () => void;
+}) {
   const { notify, protectedAction, protectedRequest } = useSession();
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -20,6 +23,24 @@ export function UploadDialog({ files, close }: { files: File[]; close: () => voi
   })));
   const busy = started && rows.some(({ phase }) =>
     ['waiting', 'hash', 'check', 'options', 'ready', 'upload', 'verify'].includes(phase));
+  const blocker = useBlocker(busy);
+
+  useEffect(() => {
+    if (blocker.state === 'blocked') {
+      blocker.reset();
+      setCloseMessage('Дождитесь завершения или отмените оставшиеся файлы.');
+    }
+  }, [blocker]);
+
+  useEffect(() => {
+    if (!busy) return;
+    function beforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [busy]);
 
   useEffect(() => {
     const element = dialog.current!;
@@ -64,15 +85,18 @@ export function UploadDialog({ files, close }: { files: File[]; close: () => voi
             const result = await protectedRequest<Page<FileEntry | { kind: 'folder' }>>(`/folders/contents?${params}`, { signal });
             const entry = result.items.find((item): item is FileEntry => item.kind === 'file' && item.name === file.name.trim());
             if (entry || page * result.page_size >= result.total) {
-              if (mounted.current) update(id, {
-                phase: 'reconciled',
-                retryable: !entry,
-                message: entry
-                  ? entry.size_bytes === String(file.size)
-                    ? 'В папке есть файл с таким именем и размером.'
-                    : 'В папке есть файл с таким именем, но другого размера.'
-                  : 'Во время сверки файл с таким именем не найден.',
-              });
+              if (mounted.current) {
+                onCatalogChange();
+                update(id, {
+                  phase: 'reconciled',
+                  retryable: !entry,
+                  message: entry
+                    ? entry.size_bytes === String(file.size)
+                      ? 'В папке есть файл с таким именем и размером.'
+                      : 'В папке есть файл с таким именем, но другого размера.'
+                    : 'Во время сверки файл с таким именем не найден.',
+                });
+              }
               return;
             }
             page++;
@@ -84,6 +108,7 @@ export function UploadDialog({ files, close }: { files: File[]; close: () => voi
           const result = await protectedAction(() => uploadFile(file, metadata, disk, priority,
             (percent) => { if (mounted.current && !signal.aborted) update(id, { percent }); }, signal), signal);
           signal.throwIfAborted();
+          onCatalogChange();
           update(id, { phase: 'done', percent: 100, message: result.duplicate ? 'Создана ссылка на дубликат.' : 'Файл загружен.' });
           return;
         }
@@ -96,6 +121,7 @@ export function UploadDialog({ files, close }: { files: File[]; close: () => voi
         const result = await protectedAction(() => checkFile(checkMetadata, signal), signal);
         signal.throwIfAborted();
         if (result.duplicate === true && result.file?.file_id) {
+          onCatalogChange();
           update(id, { phase: 'done', percent: 100, message: 'Создана ссылка на дубликат.' });
         } else if (result.duplicate === false && Array.isArray(result.storages) && Array.isArray(result.priorities)) {
           update(id, { phase: 'options', metadata: checkMetadata, options: result });
@@ -124,7 +150,7 @@ export function UploadDialog({ files, close }: { files: File[]; close: () => voi
     }
 
     void work();
-  }, [started, rows, destination.id, protectedAction, protectedRequest]);
+  }, [started, rows, destination.id, protectedAction, protectedRequest, onCatalogChange]);
 
   function cancel(id: number) {
     if (active.current?.id === id) active.current.controller.abort();

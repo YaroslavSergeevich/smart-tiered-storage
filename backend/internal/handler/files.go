@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"io"
 	"log"
 	"mime"
@@ -115,10 +116,11 @@ func (h files) download(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	written, err := io.Copy(w, body)
-	if err != nil || written != file.Size || ctx.Err() != nil || http.NewResponseController(w).Flush() != nil || ctx.Err() != nil {
+	if err != nil || written != file.Size || ctx.Err() != nil || http.NewResponseController(w).Flush() != nil {
 		panic(http.ErrAbortHandler)
 	}
-	if err := h.service.MarkUsed(ctx, profile.UserID, file.File); err != nil {
+	// После полной отправки прокси может завершить запрос раньше транзакции журнала.
+	if err := h.service.MarkUsed(context.WithoutCancel(ctx), profile.UserID, file.File); err != nil {
 		log.Print("не удалось записать событие скачивания")
 	}
 }

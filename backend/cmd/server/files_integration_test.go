@@ -301,6 +301,12 @@ func TestFilesIntegration(t *testing.T) {
 	finished := make(chan struct{}, 1)
 	streamHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() { finished <- struct{}{} }()
+		if r.URL.Path == "/api/v1/files/"+aliasID+"/download" {
+			ctx, cancel := context.WithCancel(r.Context())
+			defer cancel()
+			w = cancelAfterFlush{ResponseWriter: w, cancel: cancel}
+			r = r.WithContext(ctx)
+		}
 		router.ServeHTTP(w, r)
 	})
 	baseURL := os.Getenv("TASK009_TEST_NGINX_URL")
@@ -338,6 +344,25 @@ func TestFilesIntegration(t *testing.T) {
 			t.Fatal(ctx.Err())
 		}
 	}
+	locker, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer locker.Rollback(ctx)
+	if _, err := locker.Exec(ctx, "SELECT pg_advisory_xact_lock(1)"); err != nil {
+		t.Fatal(err)
+	}
+	complete := getStream(ctx, aliasID)
+	downloaded, err := io.ReadAll(complete.Body)
+	complete.Body.Close()
+	if complete.StatusCode != http.StatusOK || err != nil || !bytes.Equal(downloaded, data) {
+		t.Fatalf("блокировка журнала помешала потоковой отдаче: HTTP %d, %v", complete.StatusCode, err)
+	}
+	if err := locker.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitForHandler()
+
 	res := getStream(ctx, brokenID)
 	partial, err := io.ReadAll(res.Body)
 	res.Body.Close()
@@ -358,13 +383,24 @@ func TestFilesIntegration(t *testing.T) {
 		t.Fatalf("перед отменой ожидалось начало скачивания: HTTP %d, %v", res.StatusCode, err)
 	}
 	waitForHandler()
-	for id, expected := range map[string]int{mainID: 1, aliasID: 0, emptyID: 1, deletedID: 0, wrongID: 0, missingID: 0, brokenID: 0, cancelID: 0, migratedID: 1} {
+	for id, expected := range map[string]int{mainID: 1, aliasID: 1, emptyID: 1, deletedID: 0, wrongID: 0, missingID: 0, brokenID: 0, cancelID: 0, migratedID: 1} {
 		var used bool
 		err := pool.QueryRow(ctx, `SELECT last_used_at IS NOT NULL, (SELECT count(*) FROM action_log WHERE file_id=$1 AND event_type='file_used') FROM files WHERE file_id=$1`, id).Scan(&used, &count)
 		if err != nil || count != expected || used != (expected == 1) {
 			t.Fatalf("неверный учёт скачивания %s: used=%v, count=%d, err=%v", id, used, count, err)
 		}
 	}
+}
+
+type cancelAfterFlush struct {
+	http.ResponseWriter
+	cancel context.CancelFunc
+}
+
+func (w cancelAfterFlush) FlushError() error {
+	err := http.NewResponseController(w.ResponseWriter).Flush()
+	w.cancel()
+	return err
 }
 
 type objectBody struct {
