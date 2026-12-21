@@ -7,7 +7,7 @@ import { downloadFile } from '../api/transfers';
 import { FileTable, type RowAction } from '../components/FileTable';
 import { rootDestination } from '../components/FolderPicker';
 import { Properties, type EditorAction } from '../components/Properties';
-import { TrashDialog } from '../components/TrashDialog';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { UploadPicker } from '../components/UploadPicker';
 import { useSession } from '../context/Session';
 import { useCatalogSettings } from '../layouts/Workspace';
@@ -331,7 +331,7 @@ function FolderView({ folderId, download, downloading }: {
             setDeletion({ items: selectedItems, batch: !query && selectedFiles.length > 0 });
           }}>В корзину</button>
       </div>}
-      {deletion && <TrashDialog title="Переместить в корзину?" busy={deleting} close={() => setDeletion(null)}>
+      {deletion && <ConfirmDialog title="Переместить в корзину?" busy={deleting} close={() => setDeletion(null)}>
         <p>{deletion.items.length === 1
           ? `«${deletion.items[0].name}»${deletion.items[0].kind === 'folder' ? ' и её содержимое' : ''}`
           : `Выбрано файлов: ${deletion.items.length}.`}</p>
@@ -345,7 +345,7 @@ function FolderView({ folderId, download, downloading }: {
           <p className="transfer-error" role="alert">{deleteError}</p>
           <button type="button" onClick={() => setDeleteError('')}>Закрыть сообщение</button>
         </div>}
-      </TrashDialog>}
+      </ConfirmDialog>}
       {editor && <Properties action={editor} parent={folderId ?? null} current={current}
         onChange={() => { restoreFocus.current = true; refresh(); }} close={() => setEditor(null)} />}
     </section>

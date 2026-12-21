@@ -32,10 +32,15 @@ func Routes(r chi.Router, accountService *service.Accounts, folderService *servi
 			r.Post("/auth/logout", h.logout)
 			r.Get("/profile", h.profile)
 			r.Patch("/profile", h.rename)
+			r.Get("/statistics", h.statistics)
 			folders{service: folderService}.routes(r)
 			files{service: fileService}.routes(r)
 			trash{service: trashService}.routes(r)
-			r.Route("/admin", func(r chi.Router) { r.Use(middleware.Admin) })
+			r.Route("/admin", func(r chi.Router) {
+				r.Use(middleware.Admin)
+				r.Get("/users", h.users)
+				r.Patch("/users/{id}/role", h.changeRole)
+			})
 		})
 	})
 	transfer := uploads{service: uploadService}
@@ -136,6 +141,14 @@ func writeError(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", "Неверный логин или пароль")
 	case errors.Is(err, service.ErrUserMissing):
 		middleware.RequireSession(w)
+	case errors.Is(err, service.ErrForbidden):
+		httpx.Error(w, http.StatusForbidden, "FORBIDDEN", "Доступ запрещён")
+	case errors.Is(err, service.ErrUserNotFound):
+		httpx.Error(w, http.StatusNotFound, "NOT_FOUND", "Пользователь не найден")
+	case errors.Is(err, service.ErrSelfRoleChange):
+		httpx.Error(w, http.StatusConflict, "SELF_ROLE_CHANGE", "Нельзя изменить свою роль")
+	case errors.Is(err, service.ErrLastAdmin):
+		httpx.Error(w, http.StatusConflict, "LAST_ADMIN", "Нельзя понизить последнего администратора")
 	case errors.Is(err, service.ErrLoginTaken):
 		httpx.Error(w, http.StatusConflict, "LOGIN_TAKEN", "Логин уже занят")
 	case errors.Is(err, service.ErrFolderMissing):

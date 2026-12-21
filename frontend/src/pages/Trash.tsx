@@ -3,7 +3,7 @@ import { fileDate } from '../api/catalog';
 import { ApiError } from '../api/client';
 import type { Page } from '../api/transfers';
 import type { RestoreConflict, Restored, TrashItem } from '../api/trash';
-import { TrashDialog } from '../components/TrashDialog';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useUnsavedChanges } from '../components/UnsavedChanges';
 import { useSession } from '../context/Session';
 
@@ -98,7 +98,7 @@ export function Trash() {
       <span>Страница {page} из {Math.ceil(data.total / data.page_size)}</span>
       <button type="button" disabled={page * data.page_size >= data.total} onClick={() => setPage(page + 1)}>Вперёд</button>
     </nav>}
-    {emptying && <TrashDialog title="Очистить корзину?" busy={busy} close={() => setEmptying(false)}>
+    {emptying && <ConfirmDialog title="Очистить корзину?" busy={busy} close={() => setEmptying(false)}>
       <p>Все файлы и папки из корзины будут удалены без возможности восстановления.</p>
       <div className="dialog-actions">
         <button type="button" autoFocus disabled={busy} onClick={() => setEmptying(false)}>Отмена</button>
@@ -106,7 +106,7 @@ export function Trash() {
       </div>
       {busy && <p role="status">Очищаем корзину…</p>}
       {emptyError && <TrashError message={emptyError} close={() => setEmptyError('')} />}
-    </TrashDialog>}
+    </ConfirmDialog>}
     {restoring && <Restore item={restoring} close={() => setRestoring(null)} complete={(toRoot) => {
       setRestoring(null);
       refresh();
@@ -165,7 +165,7 @@ function Restore({ item, close, complete }: { item: TrashItem; close: () => void
 
   const cancel = () => unsaved.confirm(close);
   return <>
-    <TrashDialog title="Восстановить из корзины?" busy={busy} close={cancel}>
+    <ConfirmDialog title="Восстановить из корзины?" busy={busy} close={cancel}>
       <p>«{item.name}»</p>
       <form onSubmit={(event) => { event.preventDefault(); void run(); }}>
         {error && <TrashError message={error} close={() => setError('')} />}
@@ -183,7 +183,7 @@ function Restore({ item, close, complete }: { item: TrashItem; close: () => void
         </div>
         {busy && <p role="status">Восстанавливаем…</p>}
       </form>
-    </TrashDialog>
+    </ConfirmDialog>
     {unsaved.prompt}
   </>;
 }

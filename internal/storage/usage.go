@@ -31,12 +31,19 @@ type UserUsage struct {
 	ByPriority map[string]*big.Int
 }
 
-const objectUsage = `SELECT storage_id, object_id, max(size_bytes) AS used_bytes,
+const objectSize = "max(size_bytes) AS used_bytes"
+
+const objectUsage = `SELECT storage_id, object_id, ` + objectSize + `,
 	count(*) AS file_count, sum(size_bytes) AS total_bytes,
 	max(CASE priority WHEN 'high' THEN 2 WHEN 'medium' THEN 1 ELSE 0 END) AS priority
 	FROM files`
 
 const groupObjects = " GROUP BY storage_id, object_id"
+
+// UsedBytesByUserSQL возвращает занятый объём каждого владельца с файлами.
+const UsedBytesByUserSQL = `SELECT creator_id, sum(used_bytes) AS used_bytes FROM (
+	SELECT creator_id, ` + objectSize + ` FROM files GROUP BY creator_id, storage_id, object_id
+) objects GROUP BY creator_id`
 
 // ReadDiskUsage использует переданный снимок БД, в том числе текущую транзакцию под блокировкой A5.
 func ReadDiskUsage(ctx context.Context, q UsageQueryer) ([]DiskUsage, error) {

@@ -132,6 +132,161 @@ paths:
           $ref: '#/components/responses/SessionError'
         '500':
           $ref: '#/components/responses/InternalError'
+  /statistics:
+    get:
+      summary: Получить статистику своего хранилища
+      description: Число файлов и общий объём включают корзину. Занятый объём и оба разреза учитывают уникальные объекты.
+      responses:
+        '200':
+          description: Статистика текущего пользователя
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [file_count, total_bytes, used_bytes, by_storage, by_priority]
+                    properties:
+                      file_count: { type: integer, format: int64, minimum: 0 }
+                      total_bytes: { $ref: '#/components/schemas/UsageBytes' }
+                      used_bytes: { $ref: '#/components/schemas/UsageBytes' }
+                      by_storage:
+                        type: object
+                        required: [SSD, HDD]
+                        properties:
+                          SSD: { $ref: '#/components/schemas/UsageBytes' }
+                          HDD: { $ref: '#/components/schemas/UsageBytes' }
+                      by_priority:
+                        type: object
+                        required: [low, medium, high]
+                        properties:
+                          low: { $ref: '#/components/schemas/UsageBytes' }
+                          medium: { $ref: '#/components/schemas/UsageBytes' }
+                          high: { $ref: '#/components/schemas/UsageBytes' }
+              example:
+                data:
+                  file_count: 3
+                  total_bytes: '30'
+                  used_bytes: '20'
+                  by_storage: { SSD: '10', HDD: '10' }
+                  by_priority: { low: '10', medium: '0', high: '10' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /admin/users:
+    get:
+      summary: Получить страницу пользователей
+      description: Доступно администратору. users_total учитывает всех, total учитывает поиск и фильтр.
+      parameters:
+        - $ref: '#/components/parameters/FolderPage'
+        - name: q
+          in: query
+          description: Буквальная подстрока имени или логина без учёта регистра.
+          schema: { type: string, minLength: 1 }
+          example: иван
+        - name: role
+          in: query
+          schema: { type: string, enum: [user, admin] }
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [registered_desc, used_asc, used_desc, display_name_asc, display_name_desc, login_asc, login_desc]
+            default: registered_desc
+      responses:
+        '200':
+          description: Страница списка и обе численности
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/FolderPageFields'
+                      - type: object
+                        required: [users_total, items]
+                        properties:
+                          users_total: { type: integer, format: int64, minimum: 0 }
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/AdminUser' }
+              example:
+                data:
+                  users_total: 6
+                  total: 1
+                  page: 1
+                  page_size: 20
+                  items:
+                    - user_id: 31258e99-fbf2-4e15-91f0-bee587b8a9a5
+                      login: example-user
+                      display_name: Иван
+                      registered_at: '2026-12-21T08:00:00Z'
+                      used_bytes: '20'
+                      role: user
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '403': { $ref: '#/components/responses/UsersForbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /admin/users/{id}/role:
+    patch:
+      summary: Изменить роль другого пользователя
+      description: Доступно администратору. Действующая сессия пользователя получает новые права при следующем запросе.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              additionalProperties: false
+              properties:
+                role: { type: string, enum: [user, admin] }
+            example: { role: admin }
+      responses:
+        '200':
+          description: Изменённая строка пользователя
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/AdminUser' }
+              example:
+                data:
+                  user_id: 31258e99-fbf2-4e15-91f0-bee587b8a9a5
+                  login: example-user
+                  display_name: Иван
+                  registered_at: '2026-12-21T08:00:00Z'
+                  used_bytes: '20'
+                  role: admin
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '403': { $ref: '#/components/responses/UsersForbidden' }
+        '404':
+          description: Пользователь не найден
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: { code: NOT_FOUND, message: Пользователь не найден } }
+        '409':
+          description: Запрещено менять свою роль или понижать последнего администратора.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              examples:
+                self: { value: { error: { code: SELF_ROLE_CHANGE, message: Нельзя изменить свою роль } } }
+                lastAdmin: { value: { error: { code: LAST_ADMIN, message: Нельзя понизить последнего администратора } } }
+        '500': { $ref: '#/components/responses/InternalError' }
   /folders:
     get:
       summary: Активные дочерние папки для дерева выбора
@@ -741,6 +896,20 @@ components:
       in: cookie
       name: session
   schemas:
+    UsageBytes:
+      type: string
+      pattern: '^[0-9]+$'
+      example: '20'
+    AdminUser:
+      type: object
+      required: [user_id, login, display_name, registered_at, used_bytes, role]
+      properties:
+        user_id: { type: string, format: uuid }
+        login: { type: string }
+        display_name: { type: string, nullable: true }
+        registered_at: { type: string, format: date-time }
+        used_bytes: { $ref: '#/components/schemas/UsageBytes' }
+        role: { type: string, enum: [user, admin] }
     TrashItemName:
       type: object
       required: [kind, id, name]
@@ -900,6 +1069,12 @@ components:
             message:
               type: string
   responses:
+    UsersForbidden:
+      description: Требуется актуальная роль администратора.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example: { error: { code: FORBIDDEN, message: Доступ запрещён } }
     UploadedFile:
       description: Создана ссылка на новый или существующий объект
       content:

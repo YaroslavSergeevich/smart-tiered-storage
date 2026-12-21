@@ -1,9 +1,10 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 
-export function TrashDialog({ title, busy, close, children }: {
+export function ConfirmDialog({ title, busy, close, children }: {
   title: string; busy: boolean; close: () => void; children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const element = dialog.current!;
     const focused = document.activeElement;
@@ -14,9 +15,9 @@ export function TrashDialog({ title, busy, close, children }: {
     };
   }, []);
 
-  return <dialog className="catalog-editor" ref={dialog} aria-labelledby="trash-dialog-title"
+  return <dialog className="catalog-editor" ref={dialog} aria-labelledby={titleId}
     onCancel={(event) => { event.preventDefault(); if (!busy) close(); }}>
-    <h2 id="trash-dialog-title">{title}</h2>
+    <h2 id={titleId}>{title}</h2>
     {children}
   </dialog>;
 }

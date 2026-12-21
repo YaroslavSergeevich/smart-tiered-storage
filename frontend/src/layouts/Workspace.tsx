@@ -15,7 +15,11 @@ export function Workspace() {
         <nav aria-label="Разделы">
           <NavLink to="/files" className="nav-link">Мои файлы</NavLink>
           <NavLink to="/trash" className="nav-link">Корзина</NavLink>
+          <NavLink to="/statistics" className="nav-link">Моё хранилище</NavLink>
         </nav>
+        {profile.role === 'admin' && <nav aria-label="Администрирование">
+          <NavLink to="/admin/users" className="nav-link">Пользователи</NavLink>
+        </nav>}
         <nav className="account" aria-label="Учётная запись">
           <NavLink to="/profile" className="nav-link" aria-label="Мой профиль">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"

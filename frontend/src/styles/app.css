@@ -244,6 +244,23 @@ dialog::backdrop { background: rgb(22 47 66 / 46%); }
 .trash-table th:nth-child(4) { width: 10rem; }
 .trash-table th:last-child { width: 8.4rem; }
 .trash-conflict { display: grid; gap: .3rem; margin: .75rem 0; }
+.personal-statistics { max-width: 58rem; }
+.storage-summary { margin: 0 0 1.5rem; padding: 0 .85rem; background: var(--surface); }
+.storage-summary div, .storage-breakdowns dl div { display: flex; justify-content: space-between; gap: .75rem; padding: .65rem 0; }
+.storage-summary div + div, .storage-breakdowns dl div + div { border-top: 1px solid var(--line); }
+.storage-summary dd, .storage-breakdowns dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.storage-summary dd { font-weight: 700; }
+.storage-breakdowns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1.25rem; }
+.storage-breakdowns dl { margin: 0; border-top: 1px solid var(--line); }
+.users-table { min-width: 53rem; }
+.users-table td, .users-table th { overflow-wrap: anywhere; }
+.users-table thead th:nth-child(1) { width: auto; }
+.users-table thead th:nth-child(2) { width: 16%; }
+.users-table thead th:nth-child(3) { width: 7rem; }
+.users-table thead .catalog-number { width: 10rem; }
+.users-table thead th:nth-child(5) { width: 9rem; }
+.users-table thead th:nth-child(6) { width: 9rem; }
+.users-self { display: inline-block; margin-inline-start: .5rem; color: var(--action); font-size: 14px; }
 
 @media (max-width: 640px) {
   .workspace { grid-template-columns: minmax(7rem, 30%) minmax(0, 1fr); }
