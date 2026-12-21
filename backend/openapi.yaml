@@ -450,6 +450,70 @@ paths:
         '401': { $ref: '#/components/responses/SessionError' }
         '403': { $ref: '#/components/responses/AdminForbidden' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /admin/action-log:
+    get:
+      summary: Журнал действий
+      description: Только для администратора. Все фильтры применяются до пагинации. Сортировка по убыванию времени, при равенстве по возрастанию UUID записи.
+      parameters:
+        - name: page
+          in: query
+          description: После последней страницы список пуст, общее число записей сохраняется.
+          schema: { type: integer, format: int64, minimum: 1, maximum: 184467440737095517, default: 1 }
+        - name: q
+          in: query
+          description: Часть имени файла или имени либо логина пользователя без учёта регистра. Учитываются снимки.
+          schema: { type: string, minLength: 1, example: Отчёт.pdf }
+        - name: from
+          in: query
+          description: Нижняя граница включительно.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: Верхняя граница исключительно.
+          schema: { type: string, format: date-time }
+        - name: actor_type
+          in: query
+          schema: { type: string, enum: [user, system] }
+        - name: user_id
+          in: query
+          description: UUID исполнителя, владельца в системном событии или пользователя, чья роль изменена.
+          schema: { type: string, format: uuid }
+        - name: event_type
+          in: query
+          schema:
+            type: string
+            enum: [user_registered, user_login, user_logout, profile_updated, folder_created, folder_renamed, folder_moved, folder_deleted, folder_restored, file_uploaded, file_duplicate_detected, file_moved, file_deleted, file_restored, file_used, trash_emptied, file_renamed, file_priority_changed, user_role_changed, setting_updated, storage_updated, migration_manual_requested, cleanup_started, cleanup_completed, cleanup_failed, orphan_object_detected, orphan_object_deleted, trash_file_purged, trash_folder_purged, migration_started, migration_completed, migration_failed, object_migrated, object_migration_skipped, migration_signal_ignored]
+        - name: result
+          in: query
+          schema: { type: string, enum: [success, error, skipped] }
+        - name: storage
+          in: query
+          description: Диск операции, при переносе источник или цель.
+          schema: { type: string, enum: [SSD, HDD] }
+      responses:
+        '200':
+          description: Страница журнала
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items, page, page_size, total]
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: '#/components/schemas/ActionLogEntry' }
+                      page: { type: integer, format: int64, minimum: 1 }
+                      page_size: { type: integer, enum: [50] }
+                      total: { type: integer, format: int64, minimum: 0 }
+              example: { data: { items: [], page: 1, page_size: 50, total: 0 } }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /folders:
     get:
       summary: Активные дочерние папки для дерева выбора
@@ -1059,6 +1123,24 @@ components:
       in: cookie
       name: session
   schemas:
+    ActionLogEntry:
+      type: object
+      required: [action_id, occurred_at, actor_type, user_id, login, display_name, owner_id, owner_login, owner_display_name, file_id, event_type, source_storage, target_storage, details]
+      properties:
+        action_id: { type: string, format: uuid }
+        occurred_at: { type: string, format: date-time }
+        actor_type: { type: string, enum: [user, system] }
+        user_id: { type: string, format: uuid, nullable: true, description: Исполнитель. Для системных событий null. }
+        login: { type: string, nullable: true }
+        display_name: { type: string, nullable: true }
+        owner_id: { type: string, format: uuid, nullable: true, description: Владелец из снимка системного события. }
+        owner_login: { type: string, nullable: true }
+        owner_display_name: { type: string, nullable: true }
+        file_id: { type: string, format: uuid, nullable: true, description: Ссылка на файл при наличии. }
+        event_type: { type: string, example: object_migrated }
+        source_storage: { type: string, enum: [SSD, HDD, null], nullable: true }
+        target_storage: { type: string, enum: [SSD, HDD, null], nullable: true }
+        details: { type: object, additionalProperties: true, nullable: true, example: { result: success, trigger: manual, affected_rows: 2 } }
     AdminStorage:
       type: object
       required: [storage_id, name, type, available, is_enabled, capacity_bytes, used_bytes, free_bytes, fill_threshold_percent, fill_percent]

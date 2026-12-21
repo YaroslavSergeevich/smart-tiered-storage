@@ -43,6 +43,7 @@ func Routes(r chi.Router, accountService *service.Accounts, folderService *servi
 				r.Get("/settings", h.settings)
 				r.Put("/settings", h.updateSettings)
 				r.Post("/migrations", h.requestMigration)
+				r.Get("/action-log", h.actionLog)
 			})
 		})
 	})

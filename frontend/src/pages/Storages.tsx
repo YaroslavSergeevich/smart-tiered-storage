@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { fileSize } from '../api/catalog';
 import { ApiError } from '../api/client';
 import { integerInRange, maxBytes, type Disk, type Disks } from '../api/settings';
@@ -23,6 +24,9 @@ export function Storages() {
   const [issue, setIssue] = useState('');
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
+  const migrationInFlight = useRef(false);
+  const [sendingMigration, setSendingMigration] = useState(false);
+  const [migrationSent, setMigrationSent] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<string | undefined>(undefined);
   const original = data?.items.find((disk) => disk.storage_id === draft?.id);
@@ -110,8 +114,32 @@ export function Storages() {
 
   const { confirm, prompt } = useUnsavedChanges({ dirty, busy, save, discard: close });
 
+  async function requestMigration() {
+    if (migrationInFlight.current) return;
+    migrationInFlight.current = true;
+    setSendingMigration(true);
+    setMigrationSent(false);
+    try {
+      await protectedRequest('/admin/migrations', { method: 'POST' });
+      setMigrationSent(true);
+      notify('success', 'Команда переноса отправлена.');
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) {
+        notify('error', error instanceof Error ? error.message : 'Не удалось отправить команду переноса.');
+      }
+    } finally {
+      migrationInFlight.current = false;
+      setSendingMigration(false);
+    }
+  }
+
   return <section className="admin-storages" aria-labelledby="storages-title">
     <h1 id="storages-title">Хранилища</h1>
+    <div className="catalog-feedback">
+      <button type="button" className="primary" disabled={sendingMigration} onClick={requestMigration}>Запустить перенос</button>
+      {sendingMigration && <span role="status">Отправляем команду…</span>}
+      {migrationSent && <Link to="/admin/action-log">Посмотреть результат в журнале</Link>}
+    </div>
     {!data && !error && <p role="status">Проверяем хранилища…</p>}
     {error && <div className="catalog-feedback">
       <p className="transfer-error" role="alert">{error}</p>

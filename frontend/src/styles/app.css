@@ -262,6 +262,16 @@ dialog::backdrop { background: rgb(22 47 66 / 46%); }
 .users-table thead th:nth-child(6) { width: 9rem; }
 .users-self { display: inline-block; margin-inline-start: .5rem; color: var(--action); font-size: 14px; }
 .admin-storages { max-width: 58rem; }
+.action-log-filters label { display: grid; gap: .25rem; }
+.action-log-table { min-width: 64rem; overflow-wrap: anywhere; }
+.action-log-table th:nth-child(n) { width: auto; }
+.action-log-table th:first-child { width: 8rem; }
+.action-log-table th:last-child { width: 14rem; }
+.action-log-table td { vertical-align: top; }
+.action-log-table summary { cursor: pointer; }
+.action-log-table pre { white-space: pre-wrap; margin-bottom: 0; }
+.action-log-direction { color: var(--action); white-space: nowrap; }
+.action-log-person { padding: 0; border: 0; text-align: left; text-decoration: underline; overflow-wrap: anywhere; }
 .system-settings { max-width: 46rem; }
 .admin-disk { padding-block: 1rem 1.25rem; border-top: 1px solid var(--line); }
 .disk-heading, .disk-caption { display: flex; align-items: baseline; flex-wrap: wrap; gap: .35rem 1.25rem; }

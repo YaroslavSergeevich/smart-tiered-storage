@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate, Outlet } from 'react-router';
 import { SessionProvider, useSession } from './context/Session';
 import { Workspace } from './layouts/Workspace';
+import { ActionLog } from './pages/ActionLog';
 import { AuthPage } from './pages/AuthPage';
 import { Files } from './pages/Files';
 import { ProfilePage } from './pages/ProfilePage';
@@ -44,6 +45,7 @@ export const router = createBrowserRouter([{
             { path: '/admin/users', element: <Users /> },
             { path: '/admin/storages', element: <Storages /> },
             { path: '/admin/settings', element: <Settings /> },
+            { path: '/admin/action-log', element: <ActionLog /> },
           ],
         },
         { path: '*', element: <h1>Страница недоступна</h1> },

@@ -21,6 +21,7 @@ export function Workspace() {
           <NavLink to="/admin/users" className="nav-link">Пользователи</NavLink>
           <NavLink to="/admin/storages" className="nav-link">Хранилища</NavLink>
           <NavLink to="/admin/settings" className="nav-link">Настройки системы</NavLink>
+          <NavLink to="/admin/action-log" className="nav-link">Журнал действий</NavLink>
         </nav>}
         <nav className="account" aria-label="Учётная запись">
           <NavLink to="/profile" className="nav-link" aria-label="Мой профиль">
