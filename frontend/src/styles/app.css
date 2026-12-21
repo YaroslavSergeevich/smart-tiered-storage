@@ -231,6 +231,19 @@ dialog::backdrop { background: rgb(22 47 66 / 46%); }
 .catalog-editor .dialog-actions { margin-top: 1rem; }
 .catalog-properties { margin: 1rem 0; }
 .catalog-destination { margin: .75rem 0; }
+.catalog-select-name, .catalog-selection { display: flex; align-items: center; gap: .65rem; }
+.catalog-select-name input { width: auto; flex: none; accent-color: var(--action); }
+.catalog-select-name .catalog-name { min-width: 0; }
+.catalog-table tbody tr.catalog-selected { background: #e2edf2; }
+.catalog-selection { flex-wrap: wrap; padding: .65rem 0; }
+.catalog-selection p { margin: 0; flex: 1 1 13rem; font-variant-numeric: tabular-nums; }
+.trash-table { min-width: 44rem; }
+.trash-table th:first-child { width: 23%; }
+.trash-table th:nth-child(2) { width: 5rem; }
+.trash-table th:nth-child(3) { width: auto; }
+.trash-table th:nth-child(4) { width: 10rem; }
+.trash-table th:last-child { width: 8.4rem; }
+.trash-conflict { display: grid; gap: .3rem; margin: .75rem 0; }
 
 @media (max-width: 640px) {
   .workspace { grid-template-columns: minmax(7rem, 30%) minmax(0, 1fr); }

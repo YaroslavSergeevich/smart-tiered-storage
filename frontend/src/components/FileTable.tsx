@@ -1,11 +1,12 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
-import { diskLabels, fileDate, fileSize, nameMatches, priorityLabels, type CatalogItem } from '../api/catalog';
+import { diskLabels, fileDate, fileSize, itemKey, nameMatches, priorityLabels, type CatalogItem } from '../api/catalog';
 
-export type RowAction = 'open' | 'rename' | 'move' | 'download';
+export type RowAction = 'open' | 'rename' | 'move' | 'download' | 'trash';
 
-export function FileTable({ items, query, act, downloading }: {
+export function FileTable({ items, query, act, downloading, selected, select, selecting }: {
   items: CatalogItem[]; query: string; act: (item: CatalogItem, action: RowAction) => void; downloading?: string;
+  selected: ReadonlyMap<string, CatalogItem>; select: (item: CatalogItem) => void; selecting: boolean;
 }) {
   return (
     <div className="catalog-scroll" role="region" aria-label="Таблица файлов" tabIndex={0}>
@@ -23,15 +24,20 @@ export function FileTable({ items, query, act, downloading }: {
         <tbody>
           {items.map((item) => {
             const id = item.kind === 'folder' ? item.folder_id : item.file_id;
+            const checked = selected.has(itemKey(item));
             const name = <span className="catalog-name-text">{nameMatches(item.name, query).map(({ text, match }, index) =>
               match ? <mark key={index}>{text}</mark> : text)}</span>;
             return (
-              <tr key={`${item.kind}-${id}`}>
+              <tr key={itemKey(item)} className={checked ? 'catalog-selected' : undefined}>
                 <th scope="row">
+                  <div className="catalog-select-name">
+                    <input type="checkbox" checked={checked} disabled={selecting} onChange={() => select(item)}
+                      aria-label={`Выбрать ${item.kind === 'file' ? 'файл' : 'папку'} «${item.name}»`} />
                   {item.kind === 'folder'
                     ? <Link className="catalog-name" to={`/files/${id}`} title={item.name}><ItemIcon item={item} />{name}</Link>
                     : <button className="catalog-name" type="button" title={item.name}
                         onClick={() => act(item, 'open')}><ItemIcon item={item} />{name}</button>}
+                  </div>
                 </th>
                 {query && <td className="catalog-path">{item.kind === 'file' && (item.path === '/' ? 'Мои файлы' : item.path)}</td>}
                 {item.kind === 'file' ? <>
@@ -107,6 +113,7 @@ function RowMenu({ item, act, downloading }: {
       <button type="button" onClick={() => choose('rename')}>Переименовать</button>
       <button type="button" onClick={() => choose('move')}>Переместить</button>
       {item.kind === 'file' && <button type="button" disabled={downloading} onClick={() => choose('download')}>Скачать</button>}
+      <button type="button" onClick={() => choose('trash')}>В корзину</button>
     </div>
   </>;
 }

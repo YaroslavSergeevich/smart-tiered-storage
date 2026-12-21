@@ -14,6 +14,7 @@ export function Workspace() {
         <p className="brand">Файловое хранилище</p>
         <nav aria-label="Разделы">
           <NavLink to="/files" className="nav-link">Мои файлы</NavLink>
+          <NavLink to="/trash" className="nav-link">Корзина</NavLink>
         </nav>
         <nav className="account" aria-label="Учётная запись">
           <NavLink to="/profile" className="nav-link" aria-label="Мой профиль">

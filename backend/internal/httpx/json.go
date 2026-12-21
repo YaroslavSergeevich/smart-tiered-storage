@@ -22,6 +22,12 @@ func Error(w http.ResponseWriter, status int, code, message string) {
 	write(w, status, map[string]any{"error": map[string]string{"code": code, "message": message}})
 }
 
+func Conflict(w http.ResponseWriter, message string, conflicts any) {
+	write(w, http.StatusConflict, map[string]any{"error": map[string]any{
+		"code": "NAME_CONFLICT", "message": message, "conflicts": conflicts,
+	}})
+}
+
 func InternalError(w http.ResponseWriter) {
 	log.Print("операция API завершилась внутренней ошибкой")
 	Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Внутренняя ошибка сервера")
@@ -47,18 +53,41 @@ func ReadStrings(w http.ResponseWriter, r *http.Request, required ...string) (ma
 }
 
 func ReadNullableStrings(w http.ResponseWriter, r *http.Request, nullable string, required []string, optional ...string) (map[string]*string, error) {
+	raw, err := ReadFields(w, r, 16<<10, required, optional...)
+	return stringFields(raw, nullable, err)
+}
+
+func ReadFields(w http.ResponseWriter, r *http.Request, limit int64, required []string, optional ...string) (map[string]json.RawMessage, error) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		return nil, ErrJSON
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	return ReadStringFields(r.Body, nullable, required, optional...)
+	return readFields(http.MaxBytesReader(w, r.Body, limit), limit, required, optional...)
 }
 
 func ReadStringFields(r io.Reader, nullable string, required []string, optional ...string) (map[string]*string, error) {
-	const limit = 16 << 10
+	raw, err := readFields(r, 16<<10, required, optional...)
+	return stringFields(raw, nullable, err)
+}
+
+func stringFields(raw map[string]json.RawMessage, nullable string, err error) (map[string]*string, error) {
+	if err != nil {
+		return nil, err
+	}
+	fields := make(map[string]*string, len(raw))
+	for key, value := range raw {
+		var field *string
+		if json.Unmarshal(value, &field) != nil || (field == nil && key != nullable) {
+			return nil, ErrJSON
+		}
+		fields[key] = field
+	}
+	return fields, nil
+}
+
+func readFields(r io.Reader, limit int64, required []string, optional ...string) (map[string]json.RawMessage, error) {
 	body, err := io.ReadAll(io.LimitReader(r, limit+1))
-	if err != nil || len(body) > limit || !utf8.Valid(body) {
+	if err != nil || int64(len(body)) > limit || !utf8.Valid(body) {
 		return nil, ErrJSON
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
@@ -67,7 +96,7 @@ func ReadStringFields(r io.Reader, nullable string, required []string, optional 
 		return nil, ErrJSON
 	}
 
-	fields := make(map[string]*string, len(required))
+	fields := make(map[string]json.RawMessage, len(required))
 	allowed := make(map[string]bool, len(required))
 	for _, key := range required {
 		allowed[key] = true
@@ -83,12 +112,10 @@ func ReadStringFields(r io.Reader, nullable string, required []string, optional 
 		}
 		delete(allowed, key)
 		var raw json.RawMessage
-		var value *string
-		if err := decoder.Decode(&raw); err != nil || json.Unmarshal(raw, &value) != nil ||
-			(value == nil && key != nullable) || !validSurrogates(raw) {
+		if err := decoder.Decode(&raw); err != nil || !validSurrogates(raw) {
 			return nil, ErrJSON
 		}
-		fields[key] = value
+		fields[key] = raw
 	}
 	if end, err := decoder.Token(); err != nil || end != json.Delim('}') {
 		return nil, ErrJSON

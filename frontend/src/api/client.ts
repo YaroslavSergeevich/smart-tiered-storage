@@ -7,19 +7,21 @@ export type Profile = {
 };
 
 export type RequestOptions = {
-  method?: 'GET' | 'POST' | 'PATCH';
-  body?: Record<string, string | null>;
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  body?: Record<string, unknown>;
   signal?: AbortSignal;
 };
 
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly conflicts?: unknown;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, conflicts?: unknown) {
     super(message);
     this.status = status;
     this.code = code;
+    this.conflicts = conflicts;
   }
 }
 
@@ -41,13 +43,14 @@ export async function request<T>(path: `/${string}`, { method, body, signal }: R
 }
 
 export function responseData<T>(status: number, payload: unknown): T {
-  const envelope = payload as { data?: T; error?: { code?: unknown; message?: unknown } } | undefined;
+  const envelope = payload as { data?: T; error?: { code?: unknown; message?: unknown; conflicts?: unknown } } | undefined;
   if (status < 200 || status >= 300) {
     const error = envelope?.error;
     throw new ApiError(
       status,
       typeof error?.code === 'string' ? error.code : '',
       typeof error?.message === 'string' ? error.message : 'Сервер не выполнил запрос. Повторите попытку.',
+      error?.conflicts,
     );
   }
   if (status === 204) return undefined as T;

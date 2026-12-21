@@ -69,7 +69,7 @@ func TestFoldersIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	tokens := auth.NewSession("изолированный секрет тестовой сессии TASK-006")
-	router := newRouter(accounts, service.NewFolders(pool), nil, nil, tokens, config.Config{DBTimeout: 5 * time.Second})
+	router := newRouter(accounts, service.NewFolders(pool), nil, nil, service.NewTrash(pool), tokens, config.Config{DBTimeout: 5 * time.Second})
 	session := func(id string) string {
 		t.Helper()
 		value, err := tokens.Issue(id, time.Now().UTC())

@@ -53,7 +53,7 @@ func TestAccountsIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	tokens := auth.NewSession("fixture session signing secret only for testing")
-	handler := newRouter(accounts, service.NewFolders(pool), nil, nil, tokens, config.Config{DBTimeout: 5 * time.Second})
+	handler := newRouter(accounts, service.NewFolders(pool), nil, nil, service.NewTrash(pool), tokens, config.Config{DBTimeout: 5 * time.Second})
 	request := func(method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")

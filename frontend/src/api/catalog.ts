@@ -56,3 +56,28 @@ export function nameMatches(name: string, query: string): { text: string; match:
   if (end < name.length) fragments.push({ text: name.slice(end), match: false });
   return fragments;
 }
+
+export function itemKey(item: CatalogItem) {
+  return item.kind === 'file' ? `file-${item.file_id}` : `folder-${item.folder_id}`;
+}
+
+export function matchesFilters(file: CatalogFile, settings: CatalogSettings) {
+  return (!settings.fileType || settings.fileType === file.file_type) &&
+    (!settings.priority || settings.priority === file.priority) &&
+    (!settings.storage || settings.storage === file.storage);
+}
+
+export async function folderFiles(folderId: string | undefined, settings: CatalogSettings,
+  load: (path: `/${string}`) => Promise<CatalogPage>) {
+  const unfiltered = { ...settings, fileType: '', priority: '', storage: '' };
+  const files = new Map<string, CatalogItem>();
+  let last = 1;
+  for (let page = 1; page <= last; page++) {
+    const response = await load(catalogPath(folderId, '', page, unfiltered));
+    for (const item of response.items) {
+      if (item.kind === 'file') files.set(itemKey(item), item);
+    }
+    last = Math.ceil(response.total / response.page_size);
+  }
+  return files;
+}

@@ -4,6 +4,7 @@ import { Workspace } from './layouts/Workspace';
 import { AuthPage } from './pages/AuthPage';
 import { Files } from './pages/Files';
 import { ProfilePage } from './pages/ProfilePage';
+import { Trash } from './pages/Trash';
 
 function GuestOnly() {
   const { profile } = useSession();
@@ -26,6 +27,7 @@ export const router = createBrowserRouter([{
         { index: true, element: <Navigate to="/files" replace /> },
         { path: '/files/:folderId?', element: <Files /> },
         { path: '/profile', element: <ProfilePage /> },
+        { path: '/trash', element: <Trash /> },
         { path: '*', element: <h1>Страница недоступна</h1> },
       ],
     },

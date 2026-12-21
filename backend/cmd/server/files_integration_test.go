@@ -184,7 +184,7 @@ func TestFilesIntegration(t *testing.T) {
 		}
 		cookies[id] = &http.Cookie{Name: "session", Value: value}
 	}
-	router := newRouter(accounts, service.NewFolders(pool), nil, service.NewFiles(pool, buckets, cfg.DBTimeout, cfg.MinIOTimeout), tokens, cfg)
+	router := newRouter(accounts, service.NewFolders(pool), nil, service.NewFiles(pool, buckets, cfg.DBTimeout, cfg.MinIOTimeout), service.NewTrash(pool), tokens, cfg)
 	expect := func(method, path, body, user string, status int, code string) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))

@@ -106,7 +106,7 @@ func run(ctx context.Context) error {
 	uploads := service.NewUploads(pool, buckets["SSD"], buckets["HDD"], cfg.MinIOTimeout)
 	files := service.NewFiles(pool, buckets, cfg.DBTimeout, cfg.MinIOTimeout)
 	server := &http.Server{
-		Addr: ":8080", Handler: newRouter(accounts, service.NewFolders(pool), uploads, files, auth.NewSession(cfg.JWTSecret), cfg),
+		Addr: ":8080", Handler: newRouter(accounts, service.NewFolders(pool), uploads, files, service.NewTrash(pool), auth.NewSession(cfg.JWTSecret), cfg),
 		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
 		ReadTimeout:       cfg.ReadTimeout, WriteTimeout: cfg.WriteTimeout,
 	}
@@ -127,7 +127,7 @@ func run(ctx context.Context) error {
 	return nil
 }
 
-func newRouter(accounts *service.Accounts, folders *service.Folders, uploads *service.Uploads, files *service.Files, tokens auth.Session, cfg config.Config) http.Handler {
+func newRouter(accounts *service.Accounts, folders *service.Folders, uploads *service.Uploads, files *service.Files, trash *service.Trash, tokens auth.Session, cfg config.Config) http.Handler {
 	router := chi.NewRouter()
 	router.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		httpx.Error(w, http.StatusNotFound, "NOT_FOUND", "Маршрут не найден")
@@ -151,7 +151,7 @@ func newRouter(accounts *service.Accounts, folders *service.Folders, uploads *se
 			w.Header().Set("Content-Type", "application/yaml")
 			_, _ = io.WriteString(w, backend.OpenAPI)
 		})
-		handler.Routes(r, accounts, folders, uploads, files, tokens, cfg.DBTimeout, cfg.DBTimeout+2*cfg.MinIOTimeout, cfg.ReadTimeout, cfg.WriteTimeout)
+		handler.Routes(r, accounts, folders, uploads, files, trash, tokens, cfg.DBTimeout, cfg.DBTimeout+2*cfg.MinIOTimeout, cfg.ReadTimeout, cfg.WriteTimeout)
 	})
 	return router
 }

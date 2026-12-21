@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { catalogPath, diskLabels, priorityLabels, type CatalogFile, type CatalogItem, type CatalogPage } from '../api/catalog';
+import { catalogPath, diskLabels, fileSize, folderFiles, itemKey, matchesFilters, priorityLabels,
+  type CatalogFile, type CatalogItem, type CatalogPage } from '../api/catalog';
 import { ApiError } from '../api/client';
 import { downloadFile } from '../api/transfers';
 import { FileTable, type RowAction } from '../components/FileTable';
 import { rootDestination } from '../components/FolderPicker';
 import { Properties, type EditorAction } from '../components/Properties';
+import { TrashDialog } from '../components/TrashDialog';
 import { UploadPicker } from '../components/UploadPicker';
 import { useSession } from '../context/Session';
 import { useCatalogSettings } from '../layouts/Workspace';
@@ -59,6 +61,13 @@ function FolderView({ folderId, download, downloading }: {
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [editor, setEditor] = useState<EditorAction | null>(null);
+  const [selected, setSelected] = useState(new Map<string, CatalogItem>());
+  const [selecting, setSelecting] = useState(false);
+  const selectionRequest = useRef<AbortController | null>(null);
+  const [deletion, setDeletion] = useState<{ items: CatalogItem[]; batch: boolean } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const deleteInFlight = useRef(false);
   const [result, setResult] = useState<{ path: string; revision: number; data?: CatalogPage; error?: string }>();
   const path = catalogPath(folderId, query, page, catalog);
   const data = result?.path === path ? result.data : undefined;
@@ -66,6 +75,12 @@ function FolderView({ folderId, download, downloading }: {
   const error = loading ? undefined : result?.error;
   const breadcrumbs = data?.breadcrumbs ?? [];
   const activeFolder = breadcrumbs.at(-1);
+  const selectedItems = [...selected.values()];
+  const selectedFiles = selectedItems.filter((item) => item.kind === 'file');
+  const selectedBytes = selectedFiles.reduce((total, item) => total + BigInt(item.size_bytes), 0n);
+  const hidden = deletion?.items.filter((item) => !query && item.kind === 'file' && !matchesFilters(item, catalog)).length ?? 0;
+
+  useEffect(() => () => selectionRequest.current?.abort(), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -96,6 +111,79 @@ function FolderView({ folderId, download, downloading }: {
     setRevision((current) => current + 1);
   }
 
+  function clearSelection() {
+    selectionRequest.current?.abort();
+    selectionRequest.current = null;
+    setSelecting(false);
+    setSelected(new Map());
+  }
+
+  function toggle(item: CatalogItem) {
+    const key = itemKey(item);
+    setSelected((previous) => {
+      const next = query || item.kind === 'folder' || [...previous.values()].some((row) => row.kind === 'folder')
+        ? new Map<string, CatalogItem>() : new Map(previous);
+      if (previous.has(key)) next.delete(key);
+      else next.set(key, item);
+      return next;
+    });
+  }
+
+  async function selectAll() {
+    if (selectionRequest.current) return;
+    const controller = new AbortController();
+    selectionRequest.current = controller;
+    setSelecting(true);
+    try {
+      const files = await folderFiles(folderId, catalog, (path) => protectedRequest<CatalogPage>(path, { signal: controller.signal }));
+      if (!controller.signal.aborted) setSelected(files);
+    } catch (error) {
+      if (!controller.signal.aborted && !(error instanceof ApiError && error.status === 401)) {
+        notify('error', error instanceof Error ? error.message : 'Не удалось выбрать все файлы.');
+      }
+    } finally {
+      if (selectionRequest.current === controller) {
+        selectionRequest.current = null;
+        setSelecting(false);
+      }
+    }
+  }
+
+  async function confirmDeletion() {
+    if (!deletion || deleteInFlight.current) return;
+    deleteInFlight.current = true;
+    setDeleting(true);
+    setDeleteError('');
+    const [first] = deletion.items;
+    try {
+      if (deletion.batch) {
+        await protectedRequest('/trash/files', { method: 'POST', body: {
+          folder_id: folderId ?? null, file_ids: deletion.items.filter((item) => item.kind === 'file').map((item) => item.file_id),
+        } });
+      } else {
+        const path: `/${string}` = first.kind === 'folder' ? `/folders/${first.folder_id}` : `/files/${first.file_id}`;
+        await protectedRequest(path, { method: 'DELETE' });
+      }
+      clearSelection();
+      setDeletion(null);
+      restoreFocus.current = true;
+      refresh();
+      notify('success', 'Перемещено в корзину.');
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'STALE_STATE') {
+        clearSelection();
+        setDeletion(null);
+        refresh();
+        notify('error', error.message);
+      } else if (!(error instanceof ApiError && error.status === 401)) {
+        setDeleteError(error instanceof Error ? error.message : 'Не удалось переместить в корзину.');
+      }
+    } finally {
+      deleteInFlight.current = false;
+      setDeleting(false);
+    }
+  }
+
   useEffect(() => {
     if (!loading && !editor && restoreFocus.current) {
       restoreFocus.current = false;
@@ -113,10 +201,14 @@ function FolderView({ folderId, download, downloading }: {
     setSearchError('');
     setPage(1);
     if (query === next) refresh();
-    else setQuery(next);
+    else {
+      clearSelection();
+      setQuery(next);
+    }
   }
 
   function clearSearch() {
+    clearSelection();
     setSearch('');
     setQuery('');
     setSearchError('');
@@ -124,7 +216,10 @@ function FolderView({ folderId, download, downloading }: {
   }
 
   function action(item: CatalogItem, mode: RowAction) {
-    if (mode === 'download') {
+    if (mode === 'trash') {
+      setDeleteError('');
+      setDeletion({ items: [item], batch: false });
+    } else if (mode === 'download') {
       if (item.kind === 'file') download(item);
     } else if (mode === 'open' && item.kind === 'folder') {
       void navigate(`/files/${item.folder_id}`);
@@ -134,6 +229,7 @@ function FolderView({ folderId, download, downloading }: {
   }
 
   function changeSettings(value: Partial<typeof catalog>) {
+    if (value.fileType !== undefined || value.storage !== undefined || value.priority !== undefined) clearSelection();
     setCatalog({ ...catalog, ...value });
     setPage(1);
   }
@@ -215,7 +311,8 @@ function FolderView({ folderId, download, downloading }: {
       </div>}
       {data && !error && <>
         {query && <p className="catalog-total" role="status">Найдено файлов {data.total}</p>}
-        {data.items.length ? <FileTable items={data.items} query={query} act={action} downloading={downloading} />
+        {data.items.length ? <FileTable items={data.items} query={query} act={action} downloading={downloading}
+          selected={selected} select={toggle} selecting={selecting || loading} />
           : !loading && <p className="catalog-empty" role="status">{query
             ? 'Файлы не найдены. Попробуйте изменить поисковый запрос' : 'Файлов нет'}</p>}
         {data.total > data.page_size && <nav className="catalog-pagination" aria-label="Страницы каталога">
@@ -224,6 +321,31 @@ function FolderView({ folderId, download, downloading }: {
           <button type="button" disabled={loading || page * data.page_size >= data.total} onClick={() => setPage(page + 1)}>Вперёд</button>
         </nav>}
       </>}
+      {data && !error && <div className="catalog-selection">
+        {!query && <button type="button" disabled={loading || selecting} onClick={selectAll}>Выбрать всё</button>}
+        <button type="button" disabled={!selected.size && !selecting} onClick={clearSelection}>Снять выделение</button>
+        <p role="status">{selecting ? 'Выбираем файлы…' : `Выбрано файлов ${selectedFiles.length}, папок ${selected.size - selectedFiles.length}. ${fileSize(String(selectedBytes))}`}</p>
+        <button className="primary" type="button" disabled={!selected.size || selecting || loading}
+          onClick={() => {
+            setDeleteError('');
+            setDeletion({ items: selectedItems, batch: !query && selectedFiles.length > 0 });
+          }}>В корзину</button>
+      </div>}
+      {deletion && <TrashDialog title="Переместить в корзину?" busy={deleting} close={() => setDeletion(null)}>
+        <p>{deletion.items.length === 1
+          ? `«${deletion.items[0].name}»${deletion.items[0].kind === 'folder' ? ' и её содержимое' : ''}`
+          : `Выбрано файлов: ${deletion.items.length}.`}</p>
+        {hidden > 0 && <p>Скрыто фильтрами выбранных файлов: {hidden}.</p>}
+        <div className="dialog-actions">
+          <button type="button" autoFocus disabled={deleting} onClick={() => setDeletion(null)}>Отмена</button>
+          <button type="button" className="primary" disabled={deleting} onClick={confirmDeletion}>В корзину</button>
+        </div>
+        {deleting && <p role="status">Перемещаем в корзину…</p>}
+        {deleteError && <div className="catalog-feedback">
+          <p className="transfer-error" role="alert">{deleteError}</p>
+          <button type="button" onClick={() => setDeleteError('')}>Закрыть сообщение</button>
+        </div>}
+      </TrashDialog>}
       {editor && <Properties action={editor} parent={folderId ?? null} current={current}
         onChange={() => { restoreFocus.current = true; refresh(); }} close={() => setEditor(null)} />}
     </section>

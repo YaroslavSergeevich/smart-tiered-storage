@@ -240,6 +240,14 @@ paths:
   /folders/{id}:
     parameters:
       - $ref: '#/components/parameters/FolderID'
+    delete:
+      summary: Переместить папку с активным поддеревом в корзину
+      responses:
+        '204': { description: Папка перемещена в корзину }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '404': { $ref: '#/components/responses/FolderMissing' }
+        '500': { $ref: '#/components/responses/InternalError' }
     patch:
       summary: Переименовать папку
       requestBody:
@@ -335,6 +343,14 @@ paths:
   /files/{id}:
     parameters:
       - $ref: '#/components/parameters/FileID'
+    delete:
+      summary: Переместить одну ссылку на файл в корзину
+      responses:
+        '204': { description: Файл перемещён в корзину }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '404': { $ref: '#/components/responses/FileMissing' }
+        '500': { $ref: '#/components/responses/InternalError' }
     get:
       summary: Получить свойства активного файла
       responses:
@@ -534,6 +550,163 @@ paths:
               example: { error: { code: HASH_MISMATCH, message: Хеш потока не совпадает } }
         '503': { $ref: '#/components/responses/UploadStorageUnavailable' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /trash:
+    get:
+      summary: Получить страницу своих удалённых папок и файлов
+      description: Новые удаления первыми. При совпадении времени записи отсортированы по виду и ID.
+      parameters:
+        - $ref: '#/components/parameters/FolderPage'
+      responses:
+        '200':
+          description: Страница корзины
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/FolderPageFields'
+                      - type: object
+                        required: [items]
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              allOf:
+                                - $ref: '#/components/schemas/TrashItemPath'
+                                - type: object
+                                  required: [deleted_at]
+                                  properties:
+                                    deleted_at: { type: string, format: date-time }
+              example:
+                data:
+                  page: 1
+                  page_size: 20
+                  total: 1
+                  items:
+                    - kind: file
+                      id: 1324b463-8ada-44a9-a1f7-f304ed8f2423
+                      name: Отчёт.pdf
+                      path: /Учёба/Отчёт.pdf
+                      deleted_at: '2026-12-21T14:37:00Z'
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      summary: Необратимо очистить свою корзину после подтверждения
+      description: Удаляет строки из PostgreSQL. Физическая очистка хранилища выполняется отдельно.
+      responses:
+        '204': { description: Корзина очищена }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /trash/files:
+    post:
+      summary: Переместить выбранные файлы одной папки в корзину
+      description: Атомарная операция. folder_id равен null для корня. Лимит тела запроса 1 МиБ.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [folder_id, file_ids]
+              additionalProperties: false
+              properties:
+                folder_id: { type: string, format: uuid, nullable: true }
+                file_ids:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items: { type: string, format: uuid }
+            example: { folder_id: null, file_ids: [1324b463-8ada-44a9-a1f7-f304ed8f2423] }
+      responses:
+        '204': { description: Все выбранные файлы перемещены в корзину }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '409':
+          description: Выбранный набор устарел или содержит недоступные записи
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: { code: STALE_STATE, message: 'Состав выбранных файлов изменился. Выберите файлы снова' } }
+        '413': { description: Размер тела запроса превышает предел Nginx }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /trash/{kind}/{id}/restore:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        schema: { type: string, enum: [files, folders] }
+      - $ref: '#/components/parameters/FileID'
+    post:
+      summary: Восстановить одну запись или поддерево одного удаления
+      description: Если исходный родитель недоступен, запись восстанавливается в корень. Лимит тела запроса 1 МиБ.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                renames:
+                  type: array
+                  items: { $ref: '#/components/schemas/TrashItemName' }
+            example:
+              renames:
+                - { kind: file, id: 1324b463-8ada-44a9-a1f7-f304ed8f2423, name: Восстановленный отчёт.pdf }
+      responses:
+        '200':
+          description: Запись восстановлена
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [id, restored_to_root]
+                    properties:
+                      id: { type: string, format: uuid }
+                      restored_to_root: { type: boolean }
+              example: { data: { id: 1324b463-8ada-44a9-a1f7-f304ed8f2423, restored_to_root: true } }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '404':
+          description: Удалённая запись отсутствует или недоступна
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              examples:
+                file: { value: { error: { code: FILE_NOT_FOUND, message: Файл не найден } } }
+                folder: { value: { error: { code: FOLDER_NOT_FOUND, message: Папка не найдена } } }
+        '409':
+          description: Конфликт имён. Все записи остаются в корзине.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: object
+                    required: [code, message, conflicts]
+                    properties:
+                      code: { type: string, enum: [NAME_CONFLICT] }
+                      message: { type: string }
+                      conflicts:
+                        type: array
+                        items: { $ref: '#/components/schemas/TrashItemPath' }
+              example:
+                error:
+                  code: NAME_CONFLICT
+                  message: Устраните совпадения имён для восстановления
+                  conflicts:
+                    - { kind: file, id: 1324b463-8ada-44a9-a1f7-f304ed8f2423, name: Отчёт.pdf, path: /Учёба }
+        '413': { description: Размер тела запроса превышает предел Nginx }
+        '500': { $ref: '#/components/responses/InternalError' }
   /openapi.yaml:
     get:
       summary: Получить спецификацию OpenAPI
@@ -568,6 +741,22 @@ components:
       in: cookie
       name: session
   schemas:
+    TrashItemName:
+      type: object
+      required: [kind, id, name]
+      additionalProperties: false
+      properties:
+        kind: { type: string, enum: [file, folder] }
+        id: { type: string, format: uuid }
+        name: { $ref: '#/components/schemas/FolderName' }
+    TrashItemPath:
+      type: object
+      required: [kind, id, name, path]
+      properties:
+        kind: { type: string, enum: [file, folder] }
+        id: { type: string, format: uuid }
+        name: { type: string }
+        path: { type: string, description: Полный логический путь записи в списке или путь папки в конфликте. }
     UploadName:
       type: string
       description: Имя файла от 1 до 255 символов после обрезки пробелов, без управляющих символов и разделителей пути. Имена «.» и «..» запрещены.

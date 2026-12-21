@@ -21,7 +21,7 @@ type accounts struct {
 }
 
 func Routes(r chi.Router, accountService *service.Accounts, folderService *service.Folders, uploadService *service.Uploads,
-	fileService *service.Files, tokens auth.Session, timeout, checkTimeout, uploadTimeout, downloadTimeout time.Duration) {
+	fileService *service.Files, trashService *service.Trash, tokens auth.Session, timeout, checkTimeout, uploadTimeout, downloadTimeout time.Duration) {
 	h := accounts{service: accountService, tokens: tokens}
 	r.Group(func(r chi.Router) {
 		r.Use(requestTimeout(timeout))
@@ -34,6 +34,7 @@ func Routes(r chi.Router, accountService *service.Accounts, folderService *servi
 			r.Patch("/profile", h.rename)
 			folders{service: folderService}.routes(r)
 			files{service: fileService}.routes(r)
+			trash{service: trashService}.routes(r)
 			r.Route("/admin", func(r chi.Router) { r.Use(middleware.Admin) })
 		})
 	})

@@ -147,7 +147,7 @@ func TestUploadIntegration(t *testing.T) {
 		}
 		cookies[id] = value
 	}
-	router := newRouter(accountService, service.NewFolders(pool), service.NewUploads(pool, ssd, hdd, appCfg.MinIOTimeout), nil, tokens, appCfg)
+	router := newRouter(accountService, service.NewFolders(pool), service.NewUploads(pool, ssd, hdd, appCfg.MinIOTimeout), nil, service.NewTrash(pool), tokens, appCfg)
 	host := httptest.NewServer(router)
 	defer host.Close()
 	listener, err := pgx.Connect(ctx, dsn)
