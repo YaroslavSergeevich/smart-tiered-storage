@@ -40,3 +40,11 @@ func (d DiskUsage) CheckWrite(size int64, available bool) error {
 		return nil
 	}
 }
+
+// FitsThreshold проверяет прогнозируемое заполнение без округления и переполнения.
+func (d DiskUsage) FitsThreshold(size int64) bool {
+	used := new(big.Int).Add(d.UsedBytes, big.NewInt(size))
+	used.Mul(used, big.NewInt(100))
+	limit := new(big.Int).Mul(big.NewInt(d.CapacityBytes), big.NewInt(int64(d.FillThresholdPercent)))
+	return used.Cmp(limit) <= 0
+}
