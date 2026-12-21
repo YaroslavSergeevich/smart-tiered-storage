@@ -7,17 +7,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"smart-tiered-storage/backend/internal/model"
+	"smart-tiered-storage/internal/dbtx"
 )
 
 const profileColumns = "user_id::text, login, display_name, role, registered_at"
 
 func Write(ctx context.Context, pool *pgxpool.Pool, exec func(pgx.Tx) error) error {
-	return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(1)"); err != nil {
-			return err
-		}
-		return exec(tx)
-	})
+	return dbtx.Write(ctx, pool, exec)
 }
 
 type userQuery interface {

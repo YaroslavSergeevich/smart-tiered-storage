@@ -20,6 +20,7 @@ import (
 	"smart-tiered-storage/backend/internal/model"
 	"smart-tiered-storage/backend/internal/repository"
 	"smart-tiered-storage/internal/actionlog"
+	"smart-tiered-storage/internal/settings"
 	"smart-tiered-storage/internal/storage"
 )
 
@@ -116,8 +117,16 @@ func (s *Uploads) Upload(ctx context.Context, owner string, meta UploadMetadata,
 			if err := disk.CheckWrite(meta.Size, disk.Enabled && s.buckets[disk.Type].Available(ctx, s.statTimeout)); err != nil {
 				return err
 			}
-			object = repository.FileObject{
-				ID: uuid.NewString(), Storage: disk.Type, StorageID: disk.ID, Size: meta.Size, Priority: meta.Priority,
+			object = repository.FileObject{Storage: disk.Type, StorageID: disk.ID, Size: meta.Size, Priority: meta.Priority}
+			for {
+				object.ID = uuid.NewString()
+				reserved, err := storage.HasCandidate(ctx, tx, object.StorageID, object.ID)
+				if err != nil {
+					return err
+				}
+				if !reserved {
+					break
+				}
 			}
 		}
 		if err := s.receive(ctx, part, finish, meta.Hash, &object, duplicate); err != nil {
@@ -153,7 +162,7 @@ func checkUpload(ctx context.Context, tx pgx.Tx, owner string, meta UploadMetada
 	if !validFolderName(meta.Name) || meta.Size < 0 || !uploadHash.MatchString(meta.Hash) {
 		return empty, false, ErrInvalidInput
 	}
-	cfg, err := repository.UploadSettings(ctx, tx)
+	cfg, err := settings.Load(ctx, tx)
 	if err != nil {
 		return empty, false, err
 	}
@@ -269,6 +278,9 @@ func saveUpload(ctx context.Context, tx pgx.Tx, owner string, meta UploadMetadat
 		"storage": file.Storage, "duplicate": duplicate,
 	}}
 	if duplicate {
+		if err := storage.ForgetCandidate(ctx, tx, object.StorageID, object.ID); err != nil {
+			return UploadedFile{}, err
+		}
 		event.Type = "file_duplicate_detected"
 		if err := actionlog.Append(ctx, tx, event); err != nil {
 			return UploadedFile{}, err

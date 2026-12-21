@@ -6,6 +6,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"smart-tiered-storage/backend/internal/model"
+	"smart-tiered-storage/internal/trash"
 )
 
 const deletedItems = `
@@ -154,22 +155,10 @@ func RestoreTrash(ctx context.Context, tx pgx.Tx, owner string, items []RestoreI
 	return err
 }
 
-func EmptyTrash(ctx context.Context, tx pgx.Tx, owner string) (folders, files int64, err error) {
-	removed, err := tx.Exec(ctx, `DELETE FROM files WHERE creator_id = $1 AND is_deleted`, owner)
+func EmptyTrash(ctx context.Context, tx pgx.Tx, owner string) (folders, files int, err error) {
+	removed, err := trash.Purge(ctx, tx, owner, nil)
 	if err != nil {
 		return 0, 0, err
-	}
-	files = removed.RowsAffected()
-	for {
-		removed, err = tx.Exec(ctx, `DELETE FROM folders f WHERE f.owner_id = $1 AND f.is_deleted
-			AND NOT EXISTS (SELECT 1 FROM folders child WHERE child.parent_id = f.folder_id)`, owner)
-		if err != nil {
-			return 0, 0, err
-		}
-		folders += removed.RowsAffected()
-		if removed.RowsAffected() == 0 {
-			break
-		}
 	}
 	// Если ветвь не удалось удалить целиком, откатываем и удаление файлов.
 	var remaining bool
@@ -177,5 +166,5 @@ func EmptyTrash(ctx context.Context, tx pgx.Tx, owner string) (folders, files in
 	if remaining && err == nil {
 		err = pgx.ErrNoRows
 	}
-	return folders, files, err
+	return removed.Folders, removed.Files, err
 }

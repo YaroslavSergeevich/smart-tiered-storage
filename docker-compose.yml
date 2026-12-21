@@ -106,6 +106,34 @@ services:
       retries: 12
       start_period: 20s
 
+  cleanup-worker:
+    container_name: smart-tiered-storage-cleanup-worker
+    build:
+      context: .
+      dockerfile: cleanup-worker/Dockerfile
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Укажите POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Укажите POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Укажите POSTGRES_PASSWORD}
+      DB_HOST: ${DB_HOST:?Укажите DB_HOST}
+      DB_PORT: ${DB_PORT:?Укажите DB_PORT}
+      SSD_ENDPOINT: ${SSD_ENDPOINT:?Укажите SSD_ENDPOINT}
+      SSD_ACCESS_KEY: ${SSD_ACCESS_KEY:?Укажите SSD_ACCESS_KEY}
+      SSD_SECRET_KEY: ${SSD_SECRET_KEY:?Укажите SSD_SECRET_KEY}
+      SSD_BUCKET: ${SSD_BUCKET:?Укажите SSD_BUCKET}
+      HDD_ENDPOINT: ${HDD_ENDPOINT:?Укажите HDD_ENDPOINT}
+      HDD_ACCESS_KEY: ${HDD_ACCESS_KEY:?Укажите HDD_ACCESS_KEY}
+      HDD_SECRET_KEY: ${HDD_SECRET_KEY:?Укажите HDD_SECRET_KEY}
+      HDD_BUCKET: ${HDD_BUCKET:?Укажите HDD_BUCKET}
+      DB_CONNECT_TIMEOUT: ${DB_CONNECT_TIMEOUT:?Укажите DB_CONNECT_TIMEOUT}
+      MINIO_CONNECT_TIMEOUT: ${MINIO_CONNECT_TIMEOUT:?Укажите MINIO_CONNECT_TIMEOUT}
+    restart: on-failure
+    networks:
+      - storage
+
   frontend:
     container_name: smart-tiered-storage-frontend
     build:

@@ -54,10 +54,20 @@ type Bucket struct {
 }
 
 func NewBucket(endpoint, accessKey, secretKey, name string) (Bucket, error) {
+	return newBucket(endpoint, accessKey, secretKey, name, 0)
+}
+
+func NewCleanupBucket(endpoint, accessKey, secretKey, name string) (Bucket, error) {
+	// Не повторяем DELETE с неизвестным исходом в том же проходе.
+	return newBucket(endpoint, accessKey, secretKey, name, 1)
+}
+
+func newBucket(endpoint, accessKey, secretKey, name string, attempts int) (Bucket, error) {
 	client, err := minio.New(endpoint, &minio.Options{
 		Creds:        credentials.NewStaticV4(accessKey, secretKey, ""),
 		Secure:       false,
 		BucketLookup: minio.BucketLookupPath,
+		MaxRetries:   attempts,
 	})
 	if err != nil {
 		return Bucket{}, errors.New("не удалось настроить клиент MinIO")

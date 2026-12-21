@@ -7,25 +7,12 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"smart-tiered-storage/backend/internal/model"
-	"smart-tiered-storage/internal/settings"
 )
 
 type FileObject struct {
 	ID, StorageID, Storage, Priority string
 	Size                             int64
 	Type                             *string
-}
-
-func UploadSettings(ctx context.Context, tx pgx.Tx) (settings.Settings, error) {
-	rows, err := tx.Query(ctx, "SELECT key, value FROM settings")
-	if err != nil {
-		return settings.Settings{}, err
-	}
-	entries, err := pgx.CollectRows(rows, pgx.RowToStructByPos[settings.Entry])
-	if err != nil {
-		return settings.Settings{}, err
-	}
-	return settings.Parse(entries)
 }
 
 func DuplicateObject(ctx context.Context, tx pgx.Tx, owner, hash string) (FileObject, error) {
