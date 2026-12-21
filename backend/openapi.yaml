@@ -2,6 +2,11 @@ openapi: 3.0.3
 info:
   title: Учебное файловое хранилище
   version: 0.1.0
+  description: |
+    В Swagger UI выполните POST /auth/login с данными стенда. Браузер отправляет
+    полученную cookie session в запросах к тому же origin. Для /admin/* нужна роль admin.
+    JSON-ответы API передаются с Cache-Control: no-store. Превышение лимита тела
+    в обработчике JSON даёт 400, а превышение внешнего лимита Nginx даёт 413.
 servers:
   - url: /api/v1
 security:
@@ -73,7 +78,7 @@ paths:
                 $ref: '#/components/schemas/ProfileResponse'
           headers:
             Set-Cookie:
-              description: Сессионная cookie с флагами HttpOnly, SameSite=Lax, Path=/, сроком 86400 секунд и Secure при HTTPS.
+              description: Cookie session с флагами HttpOnly, SameSite=Lax, Path=/, сроком 86400 секунд и Secure при HTTPS.
               schema:
                 type: string
         '400':
@@ -90,7 +95,7 @@ paths:
           description: Выход выполнен
           headers:
             Set-Cookie:
-              description: Удаляет сессионную cookie с тем же путём и Max-Age=0.
+              description: Удаляет cookie session с Path=/ и Max-Age=0.
               schema:
                 type: string
         '401':
@@ -880,7 +885,7 @@ paths:
   /files/upload:
     post:
       summary: Принять один файл после отсутствия совпадения
-      description: Сначала передаётся часть metadata с JSON до 16 КиБ, затем ровно одна двоичная часть file.
+      description: Сначала передаётся часть metadata с JSON до 16 КиБ, затем ровно одна двоичная часть file. Заголовок Content-Transfer-Encoding в обеих частях запрещён.
       requestBody:
         required: true
         content:
