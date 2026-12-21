@@ -261,6 +261,29 @@ dialog::backdrop { background: rgb(22 47 66 / 46%); }
 .users-table thead th:nth-child(5) { width: 9rem; }
 .users-table thead th:nth-child(6) { width: 9rem; }
 .users-self { display: inline-block; margin-inline-start: .5rem; color: var(--action); font-size: 14px; }
+.admin-storages { max-width: 58rem; }
+.system-settings { max-width: 46rem; }
+.admin-disk { padding-block: 1rem 1.25rem; border-top: 1px solid var(--line); }
+.disk-heading, .disk-caption { display: flex; align-items: baseline; flex-wrap: wrap; gap: .35rem 1.25rem; }
+.disk-heading h2 { flex: 1 1 13rem; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.disk-heading h2 span { font-size: 14px; font-weight: 400; }
+.disk-heading p, .disk-caption { margin: 0; font-size: 14px; }
+.disk-scale { position: relative; height: .75rem; margin-block: .9rem .4rem; background: var(--surface); border: 1px solid var(--line); }
+.disk-fill, .disk-threshold { position: absolute; top: 0; bottom: 0; }
+.disk-fill { left: 0; background: var(--action); }
+.disk-fill.exceeded { background: var(--error); }
+.disk-threshold { top: -.22rem; bottom: -.22rem; width: 3px; background: #162f42; box-shadow: 0 0 0 1px white; transform: translateX(-50%); }
+.disk-volumes { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: .9rem 0; }
+.disk-volumes div { flex: 1 1 9rem; }
+.disk-volumes dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.disk-form { max-width: 44rem; margin-top: 1rem; }
+.settings-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); margin-bottom: 1.15rem; padding-bottom: .8rem; border-bottom: 1px solid var(--line); }
+.settings-fields legend { padding: 0; margin-bottom: .5rem; font-weight: 700; }
+.settings-hint { grid-column: 1 / -1; margin: 0; }
+.settings-fields [aria-invalid="true"] { border-color: var(--error); }
+.setting-unit { font-size: 14px; font-weight: 400; }
+.disk-checkbox { display: flex; align-items: center; align-self: end; min-height: 2.4rem; gap: .5rem; }
+.disk-checkbox input { width: auto; accent-color: var(--action); }
 
 @media (max-width: 640px) {
   .workspace { grid-template-columns: minmax(7rem, 30%) minmax(0, 1fr); }

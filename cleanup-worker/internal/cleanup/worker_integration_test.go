@@ -242,4 +242,31 @@ func TestCleanupIntegration(t *testing.T) {
 		count("SELECT count(*) FROM action_log WHERE event_type = 'cleanup_failed' AND details->>'phase' = 'settings'") != 1 {
 		t.Fatal("невалидные настройки привели к опасным действиям или не зафиксировали сбой")
 	}
+
+	exec("UPDATE settings SET value = '30' WHERE key = 'trash_retention_days'")
+	exec(`INSERT INTO action_log (action_id, actor_type, event_type, occurred_at)
+		VALUES (gen_random_uuid(), 'system', 'previous_cycle', $1)`, now.Add(-48*time.Hour))
+	cycles := 0
+	w.wait = func(_ context.Context, duration time.Duration) bool {
+		if duration <= 0 {
+			return true
+		}
+		cycles++
+		if cycles == 1 {
+			if duration != 24*time.Hour || count("SELECT count(*) FROM action_log WHERE event_type = 'previous_cycle'") != 1 {
+				t.Fatal("первый проход не использовал прежние настройки")
+			}
+			exec(`UPDATE settings SET value = CASE key WHEN 'cleanup_interval_days' THEN '2' ELSE '1' END
+				WHERE key IN ('cleanup_interval_days', 'action_log_retention_days')`)
+			return true
+		}
+		if duration != 48*time.Hour || count("SELECT count(*) FROM action_log WHERE event_type = 'previous_cycle'") != 0 {
+			t.Fatal("следующий проход не применил новые настройки")
+		}
+		return false
+	}
+	w.Run(ctx, time.Now().Add(-time.Minute))
+	if cycles != 2 {
+		t.Fatalf("ожидались два полных прохода, выполнено %d", cycles)
+	}
 }

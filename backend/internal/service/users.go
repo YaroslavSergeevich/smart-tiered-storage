@@ -55,12 +55,8 @@ func (s *Accounts) ChangeRole(ctx context.Context, actorID, id, role string) (mo
 	}
 	var result model.User
 	err := repository.Write(ctx, s.pool, func(tx pgx.Tx) error {
-		actor, err := findProfile(ctx, tx, actorID)
-		if err != nil {
+		if err := requireAdmin(ctx, tx, actorID); err != nil {
 			return err
-		}
-		if actor.Role != "admin" {
-			return ErrForbidden
 		}
 		if actorID == id {
 			return ErrSelfRoleChange
@@ -105,4 +101,15 @@ func (s *Accounts) ChangeRole(ctx context.Context, actorID, id, role string) (mo
 		return nil
 	})
 	return result, err
+}
+
+func requireAdmin(ctx context.Context, tx pgx.Tx, actorID string) error {
+	actor, err := findProfile(ctx, tx, actorID)
+	if err != nil {
+		return err
+	}
+	if actor.Role != "admin" {
+		return ErrForbidden
+	}
+	return nil
 }

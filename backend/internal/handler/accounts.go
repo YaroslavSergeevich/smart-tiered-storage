@@ -40,11 +40,16 @@ func Routes(r chi.Router, accountService *service.Accounts, folderService *servi
 				r.Use(middleware.Admin)
 				r.Get("/users", h.users)
 				r.Patch("/users/{id}/role", h.changeRole)
+				r.Get("/settings", h.settings)
+				r.Put("/settings", h.updateSettings)
 			})
 		})
 	})
 	transfer := uploads{service: uploadService}
 	session := middleware.Session(tokens, accountService)
+	disks := files{service: fileService}
+	r.With(requestTimeout(checkTimeout), session, middleware.Admin).Get("/admin/storages", disks.storages)
+	r.With(requestTimeout(checkTimeout), session, middleware.Admin).Patch("/admin/storages/{id}", disks.updateStorage)
 	r.With(requestTimeout(checkTimeout), session).Post("/files/check", transfer.check)
 	r.With(requestTimeout(uploadTimeout), session).Post("/files/upload", transfer.receive)
 	r.With(requestTimeout(downloadTimeout), session).Get("/files/{id}/download", files{service: fileService}.download)
@@ -134,6 +139,7 @@ func sessionCookie(r *http.Request, value string, expires time.Time, maxAge int)
 }
 
 func writeError(w http.ResponseWriter, err error) {
+	var invalidSettings *service.InvalidSettings
 	switch {
 	case errors.Is(err, httpx.ErrJSON), errors.Is(err, service.ErrInvalidInput):
 		httpx.Error(w, http.StatusBadRequest, "INVALID_INPUT", "Недопустимые данные")
@@ -143,6 +149,12 @@ func writeError(w http.ResponseWriter, err error) {
 		middleware.RequireSession(w)
 	case errors.Is(err, service.ErrForbidden):
 		httpx.Error(w, http.StatusForbidden, "FORBIDDEN", "Доступ запрещён")
+	case errors.As(err, &invalidSettings):
+		httpx.Error(w, http.StatusUnprocessableEntity, "INVALID_SETTINGS", invalidSettings.Message)
+	case errors.Is(err, service.ErrDiskMissing):
+		httpx.Error(w, http.StatusNotFound, "NOT_FOUND", "Хранилище не найдено")
+	case errors.Is(err, service.ErrDiskNameConflict):
+		httpx.Error(w, http.StatusConflict, "NAME_CONFLICT", "Хранилище с таким именем уже существует")
 	case errors.Is(err, service.ErrUserNotFound):
 		httpx.Error(w, http.StatusNotFound, "NOT_FOUND", "Пользователь не найден")
 	case errors.Is(err, service.ErrSelfRoleChange):

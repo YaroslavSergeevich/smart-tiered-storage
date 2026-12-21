@@ -229,7 +229,7 @@ paths:
                       role: user
         '400': { $ref: '#/components/responses/InvalidInput' }
         '401': { $ref: '#/components/responses/SessionError' }
-        '403': { $ref: '#/components/responses/UsersForbidden' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
         '500': { $ref: '#/components/responses/InternalError' }
   /admin/users/{id}/role:
     patch:
@@ -271,7 +271,7 @@ paths:
                   role: admin
         '400': { $ref: '#/components/responses/InvalidInput' }
         '401': { $ref: '#/components/responses/SessionError' }
-        '403': { $ref: '#/components/responses/UsersForbidden' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
         '404':
           description: Пользователь не найден
           content:
@@ -286,6 +286,146 @@ paths:
               examples:
                 self: { value: { error: { code: SELF_ROLE_CHANGE, message: Нельзя изменить свою роль } } }
                 lastAdmin: { value: { error: { code: LAST_ADMIN, message: Нельзя понизить последнего администратора } } }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /admin/storages:
+    get:
+      summary: Получить параметры и состояние двух хранилищ
+      description: Доступно администратору. Результат проверки MinIO независим для каждого диска. Логическая занятость доступна и при недоступности бакета.
+      responses:
+        '200':
+          description: Одна страница с SSD и HDD
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/FolderPageFields'
+                      - type: object
+                        required: [items]
+                        properties:
+                          items:
+                            type: array
+                            minItems: 2
+                            maxItems: 2
+                            items: { $ref: '#/components/schemas/AdminStorage' }
+              example:
+                data:
+                  page: 1
+                  page_size: 20
+                  total: 2
+                  items:
+                    - storage_id: 00000000-0000-4000-8000-000000000001
+                      name: Быстрый диск
+                      type: SSD
+                      available: true
+                      is_enabled: true
+                      capacity_bytes: '200'
+                      used_bytes: '100'
+                      free_bytes: '100'
+                      fill_threshold_percent: 80
+                      fill_percent: 50
+                    - storage_id: 00000000-0000-4000-8000-000000000002
+                      name: Архивный диск
+                      type: HDD
+                      available: false
+                      is_enabled: true
+                      capacity_bytes: '500'
+                      used_bytes: '200'
+                      free_bytes: '300'
+                      fill_threshold_percent: 80
+                      fill_percent: 40
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /admin/storages/{id}:
+    patch:
+      summary: Изменить параметры хранилища
+      description: Доступно администратору. Ёмкость должна быть положительной и не меньше занятого объёма.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1 }
+                capacity_bytes: { $ref: '#/components/schemas/UsageBytes' }
+                fill_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
+                is_enabled: { type: boolean }
+            example: { name: Быстрый диск, capacity_bytes: '200', fill_threshold_percent: 75, is_enabled: true }
+      responses:
+        '200':
+          description: Обновлённое хранилище
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/AdminStorage' }
+              example:
+                data:
+                  storage_id: 00000000-0000-4000-8000-000000000001
+                  name: Быстрый диск
+                  type: SSD
+                  available: true
+                  is_enabled: true
+                  capacity_bytes: '200'
+                  used_bytes: '100'
+                  free_bytes: '100'
+                  fill_threshold_percent: 75
+                  fill_percent: 50
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '404':
+          description: Хранилище не найдено
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: { code: NOT_FOUND, message: Хранилище не найдено } }
+        '409':
+          description: Имя хранилища уже занято
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              example: { error: { code: NAME_CONFLICT, message: Хранилище с таким именем уже существует } }
+        '422': { $ref: '#/components/responses/InvalidSettings' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /admin/settings:
+    get:
+      summary: Получить десять системных настроек
+      responses:
+        '200': { $ref: '#/components/responses/SystemSettings' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      summary: Сохранить полный набор системных настроек
+      description: Атомарное изменение десяти строк. Сумма трёх весов должна точно равняться 1.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SystemSettings' }
+      responses:
+        '200': { $ref: '#/components/responses/SystemSettings' }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '422': { $ref: '#/components/responses/InvalidSettings' }
         '500': { $ref: '#/components/responses/InternalError' }
   /folders:
     get:
@@ -896,6 +1036,35 @@ components:
       in: cookie
       name: session
   schemas:
+    AdminStorage:
+      type: object
+      required: [storage_id, name, type, available, is_enabled, capacity_bytes, used_bytes, free_bytes, fill_threshold_percent, fill_percent]
+      properties:
+        storage_id: { type: string, format: uuid }
+        name: { type: string }
+        type: { type: string, enum: [SSD, HDD] }
+        available: { type: boolean, description: Бакет доступен по сети. }
+        is_enabled: { type: boolean, description: Разрешены новые записи. }
+        capacity_bytes: { $ref: '#/components/schemas/UsageBytes' }
+        used_bytes: { $ref: '#/components/schemas/UsageBytes' }
+        free_bytes: { type: string, pattern: '^-?[0-9]+$' }
+        fill_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
+        fill_percent: { type: number, format: double, minimum: 0, description: Заполнение для отображения. Сервер сравнивает порог без округления. }
+    SystemSettings:
+      type: object
+      additionalProperties: false
+      required: [max_file_size_bytes, trash_retention_days, orphan_object_grace_hours, cleanup_interval_days, action_log_retention_days, migration_usage_period_days, migration_weight_recency, migration_weight_priority, migration_weight_size, migration_interval_days]
+      properties:
+        max_file_size_bytes: { type: string, pattern: '^[0-9]+$', example: '1073741824' }
+        trash_retention_days: { type: string, pattern: '^[0-9]+$', example: '30' }
+        orphan_object_grace_hours: { type: string, pattern: '^[0-9]+$', example: '24' }
+        cleanup_interval_days: { type: string, pattern: '^[0-9]+$', example: '1' }
+        action_log_retention_days: { type: string, pattern: '^[0-9]+$', example: '0', description: Ноль сохраняет журнал бессрочно. }
+        migration_usage_period_days: { type: string, pattern: '^[0-9]+$', example: '30' }
+        migration_weight_recency: { type: string, pattern: '^(0|1|[0-9]+\.[0-9]+)$', example: '0.5' }
+        migration_weight_priority: { type: string, pattern: '^(0|1|[0-9]+\.[0-9]+)$', example: '0.3' }
+        migration_weight_size: { type: string, pattern: '^(0|1|[0-9]+\.[0-9]+)$', example: '0.2' }
+        migration_interval_days: { type: string, pattern: '^[0-9]+$', example: '7' }
     UsageBytes:
       type: string
       pattern: '^[0-9]+$'
@@ -1069,7 +1238,22 @@ components:
             message:
               type: string
   responses:
-    UsersForbidden:
+    SystemSettings:
+      description: Полный набор сохранённых строк настроек.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/SystemSettings' }
+    InvalidSettings:
+      description: Недопустимое значение настройки или параметра диска.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example: { error: { code: INVALID_SETTINGS, message: Сумма весов миграции должна быть равна 1 } }
+    AdminForbidden:
       description: Требуется актуальная роль администратора.
       content:
         application/json:

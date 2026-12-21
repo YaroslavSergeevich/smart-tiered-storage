@@ -8,13 +8,8 @@ import { useSession } from '../context/Session';
 const date = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
 
 export function Users() {
-  const { profile } = useSession();
-  return profile?.role === 'admin' ? <UserList viewer={profile.user_id} />
-    : <section><h1>Доступ запрещён</h1></section>;
-}
-
-function UserList({ viewer }: { viewer: string }) {
-  const { protectedRequest, notify } = useSession();
+  const { profile, protectedRequest, notify } = useSession();
+  const viewer = profile?.user_id;
   const heading = useRef<HTMLHeadingElement>(null);
   const restoreFocus = useRef(false);
   const inFlight = useRef(false);
