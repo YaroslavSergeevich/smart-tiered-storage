@@ -8,6 +8,7 @@ type Session = {
   setProfile: (profile: Profile | null) => void;
   notify: (kind: Notice['kind'], text: string) => void;
   protectedRequest: <T>(path: `/${string}`, options?: RequestOptions) => Promise<T>;
+  protectedAction: <T>(action: () => Promise<T>, signal?: AbortSignal) => Promise<T>;
 };
 
 const SessionContext = createContext<Session | null>(null);
@@ -64,14 +65,18 @@ export function SessionProvider() {
     return () => window.clearTimeout(timeout);
   }, [notice]);
 
-  async function protectedRequest<T>(path: `/${string}`, options?: RequestOptions): Promise<T> {
+  function protectedRequest<T>(path: `/${string}`, options?: RequestOptions): Promise<T> {
+    return protectedAction(() => request<T>(path, options), options?.signal);
+  }
+
+  async function protectedAction<T>(action: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     try {
-      return await request<T>(path, options);
+      return await action();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) clearSession(error);
       if (error instanceof ApiError && error.status === 403) {
         try {
-          setProfile(await request<Profile>('/profile', { signal: options?.signal }));
+          setProfile(await request<Profile>('/profile', { signal }));
         } catch (refreshError) {
           if (refreshError instanceof ApiError && refreshError.status === 401) {
             clearSession(refreshError);
@@ -85,7 +90,7 @@ export function SessionProvider() {
   }
 
   return (
-    <SessionContext.Provider value={{ profile, setProfile, notify, protectedRequest }}>
+    <SessionContext.Provider value={{ profile, setProfile, notify, protectedRequest, protectedAction }}>
       <div className="notices">
         <div role="status">{notice?.kind === 'success' && <p className="notice success">{notice.text}</p>}</div>
         <div role="alert">{notice?.kind === 'error' && <p className="notice error">{notice.text}</p>}</div>

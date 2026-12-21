@@ -8,7 +8,7 @@ export type Profile = {
 
 export type RequestOptions = {
   method?: 'GET' | 'POST' | 'PATCH';
-  body?: Record<string, string>;
+  body?: Record<string, string | null>;
   signal?: AbortSignal;
 };
 
@@ -37,15 +37,20 @@ export async function request<T>(path: `/${string}`, { method, body, signal }: R
   }
 
   const payload = response.status === 204 ? undefined : await response.json().catch(() => undefined);
-  if (!response.ok) {
-    const error = payload?.error;
+  return responseData<T>(response.status, payload);
+}
+
+export function responseData<T>(status: number, payload: unknown): T {
+  const envelope = payload as { data?: T; error?: { code?: unknown; message?: unknown } } | undefined;
+  if (status < 200 || status >= 300) {
+    const error = envelope?.error;
     throw new ApiError(
-      response.status,
+      status,
       typeof error?.code === 'string' ? error.code : '',
       typeof error?.message === 'string' ? error.message : 'Сервер не выполнил запрос. Повторите попытку.',
     );
   }
-  if (response.status === 204) return payload;
+  if (status === 204) return undefined as T;
   if (!payload || !('data' in Object(payload))) throw new Error('Сервер вернул неожиданный ответ.');
-  return payload.data;
+  return envelope!.data as T;
 }
