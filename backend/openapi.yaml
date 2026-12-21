@@ -427,6 +427,29 @@ paths:
         '403': { $ref: '#/components/responses/AdminForbidden' }
         '422': { $ref: '#/components/responses/InvalidSettings' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /admin/migrations:
+    post:
+      summary: Отправить команду ручной миграции
+      description: Запрос без тела и параметров. Статус 202 подтверждает отправку команды. Результат прохода отображается в журнале.
+      responses:
+        '202':
+          description: Команда отправлена
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [signal_id]
+                    properties:
+                      signal_id: { type: string, format: uuid }
+              example: { data: { signal_id: '799eb6bc-96f6-4c68-aefb-733a4ba98e3d' } }
+        '400': { $ref: '#/components/responses/InvalidInput' }
+        '401': { $ref: '#/components/responses/SessionError' }
+        '403': { $ref: '#/components/responses/AdminForbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /folders:
     get:
       summary: Активные дочерние папки для дерева выбора

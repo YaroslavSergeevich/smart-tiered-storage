@@ -47,7 +47,11 @@ func CreateFile(ctx context.Context, tx pgx.Tx, owner string, folder *string, na
 }
 
 func NotifyMigrationThreshold(ctx context.Context, tx pgx.Tx) error {
+	return NotifyMigration(ctx, tx, "threshold", uuid.NewString())
+}
+
+func NotifyMigration(ctx context.Context, tx pgx.Tx, reason, signalID string) error {
 	_, err := tx.Exec(ctx, `SELECT pg_notify('migration_requested',
-		json_build_object('reason', 'threshold', 'signal_id', $1::text)::text)`, uuid.NewString())
+		json_build_object('reason', $1::text, 'signal_id', $2::text)::text)`, reason, signalID)
 	return err
 }

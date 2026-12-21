@@ -42,6 +42,7 @@ func Routes(r chi.Router, accountService *service.Accounts, folderService *servi
 				r.Patch("/users/{id}/role", h.changeRole)
 				r.Get("/settings", h.settings)
 				r.Put("/settings", h.updateSettings)
+				r.Post("/migrations", h.requestMigration)
 			})
 		})
 	})
